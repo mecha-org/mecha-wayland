@@ -40,6 +40,12 @@ pub struct Page {
     /// the drain as a write and re-arm `OnChanged<Atlas>`.
     dirty: [std::cell::Cell<u64>; 4],
     shelves: Vec<Shelf>,
+    /// Slot rectangles (border included) freed by `free`, for `pack` to
+    /// reuse before opening new shelves. Does not coalesce adjacent rects;
+    /// when `live` returns to 0 the page resets its shelves and free list.
+    free: Vec<Rect>,
+    /// Number of currently packed (unfreed) slots on this page.
+    live: u32,
 }
 
 fn align_up(v: u32, a: u32) -> u32 {
@@ -62,6 +68,8 @@ impl Page {
             levels,
             dirty: [const { std::cell::Cell::new(u64::MAX) }; 4],
             shelves: Vec::new(),
+            free: Vec::new(),
+            live: 0,
         }
     }
 
@@ -111,12 +119,44 @@ impl Page {
         w <= PAGE && h <= PAGE
     }
 
+    /// Carve a slot for a `width` by `height` bitmap out of the first freed
+    /// rect that fits, from its top-left corner; leftover right/bottom strips
+    /// stay free. Returns the content rect (border excluded).
+    fn take_free(&mut self, width: u32, height: u32) -> Option<Rect> {
+        let (w, h, border) = Self::slot(self.class, width, height);
+        for i in 0..self.free.len() {
+            let f = self.free[i];
+            if f.width() >= w as f32 && f.height() >= h as f32 {
+                self.free.remove(i);
+                let right = Rect::new(f.x() + w as f32, f.y(), f.width() - w as f32, f.height());
+                let bottom = Rect::new(f.x(), f.y() + h as f32, w as f32, f.height() - h as f32);
+                if right.width() > 0.0 && right.height() > 0.0 {
+                    self.free.push(right);
+                }
+                if bottom.width() > 0.0 && bottom.height() > 0.0 {
+                    self.free.push(bottom);
+                }
+                return Some(Rect::new(
+                    f.x() + border as f32,
+                    f.y() + border as f32,
+                    width as f32,
+                    height as f32,
+                ));
+            }
+        }
+        None
+    }
+
     /// Reserve a `width` by `height` rectangle. Returns its content rect,
     /// border excluded, or `None` if no shelf and no new shelf can take
-    /// it. The shelf of matching height with the least waste wins; a
-    /// shelf's height is fixed when it opens; no shelf ever closes.
+    /// it. Checks freed slots first, then the shelf of matching height with
+    /// the least waste; a shelf's height is fixed when it opens.
     pub(crate) fn pack(&mut self, width: u32, height: u32) -> Option<Rect> {
         let (w, h, border) = Self::slot(self.class, width, height);
+        if let Some(rect) = self.take_free(width, height) {
+            self.live += 1;
+            return Some(rect);
+        }
         let mut best: Option<(usize, u32)> = None;
         for (i, s) in self.shelves.iter().enumerate() {
             if s.height >= h && s.x + w <= PAGE {
@@ -142,12 +182,50 @@ impl Page {
                 (0, y)
             }
         };
+        self.live += 1;
         Some(Rect::new(
             (x + border) as f32,
             (y + border) as f32,
             width as f32,
             height as f32,
         ))
+    }
+
+    /// Free the slot `rect` (content rect, border excluded) back to `pack`:
+    /// zero its aligned slot pixels at every level, mark its cells dirty so
+    /// the backend re-uploads blanks, and list the slot for reuse.
+    pub(crate) fn free(&mut self, rect: Rect) {
+        if rect.is_empty() {
+            return;
+        }
+        let (w, h, border) = Self::slot(self.class, rect.width() as u32, rect.height() as u32);
+        let slot = Rect::new(
+            rect.x() - border as f32,
+            rect.y() - border as f32,
+            w as f32,
+            h as f32,
+        );
+        let bytes = self.class.format().bytes();
+        for (k, level) in self.levels.iter_mut().enumerate() {
+            let side = Self::dims(k as u32) as usize;
+            let stride = side * bytes;
+            let x0 = (slot.x() as usize >> k) * bytes;
+            let y0 = slot.y() as usize >> k;
+            let row_bytes = (w as usize >> k) * bytes;
+            let rows = h as usize >> k;
+            for r in 0..rows {
+                let dst = (y0 + r) * stride + x0;
+                level[dst..dst + row_bytes].fill(0);
+            }
+        }
+        self.mark(slot);
+        self.live = self.live.saturating_sub(1);
+        if self.live == 0 {
+            self.shelves.clear();
+            self.free.clear();
+        } else {
+            self.free.push(slot);
+        }
     }
 
     /// Copy `bitmap` into level 0 at `rect` and mark the cells it touches.

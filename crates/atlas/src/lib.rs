@@ -251,8 +251,10 @@ pub struct Atlas {
     owners: Vec<Owner>,
     /// Indexed by `SpriteId`.
     sprites: Vec<Sprite>,
-    /// Indexed by `SpriteId`.
-    sources: Vec<Source>,
+    /// Indexed by `SpriteId`; `None` for a sprite `remove` freed.
+    sources: Vec<Option<Source>>,
+    /// Sprite ids `remove` freed, for `push` to reuse.
+    free_sprites: Vec<u32>,
     /// Indexed by `FontId`.
     fonts: Vec<font::Font>,
     /// Indexed by the value a font's per-size index vector holds.
@@ -279,6 +281,7 @@ impl Atlas {
             owners: Vec::new(),
             sprites: Vec::new(),
             sources: Vec::new(),
+            free_sprites: Vec::new(),
             fonts: Vec::new(),
             glyphs: Vec::new(),
             externals: Vec::new(),
@@ -321,6 +324,7 @@ impl Atlas {
         }
         let sources = std::mem::take(&mut self.sources);
         for (n, source) in sources.iter().enumerate() {
+            let Some(source) = source else { continue };
             let (class, bitmap) = match source {
                 #[cfg(feature = "svg")]
                 Source::Svg { bytes, size } => (
@@ -520,17 +524,53 @@ impl Atlas {
         self.pack(class, bitmap)
     }
 
-    /// Record a new sprite and its source.
+    /// Record a new sprite and its source, reusing a freed id when one is
+    /// listed.
     fn push(&mut self, tile: AtlasTile, size: Size, bitmap: &Bitmap, source: Source) -> SpriteId {
-        let id = SpriteId(self.sprites.len() as u32);
-        self.sprites.push(Sprite {
+        let sprite = Sprite {
             tile,
             size,
             physical_width: bitmap.width,
             physical_height: bitmap.height,
-        });
-        self.sources.push(source);
+        };
+        if let Some(i) = self.free_sprites.pop() {
+            self.sprites[i as usize] = sprite;
+            self.sources[i as usize] = Some(source);
+            return SpriteId(i);
+        }
+        let id = SpriteId(self.sprites.len() as u32);
+        self.sprites.push(sprite);
+        self.sources.push(Some(source));
         id
+    }
+
+    /// Free the sprite `id`: its cells return to the page's packer (zeroed,
+    /// re-uploaded blank on the next drain), its source copy is dropped, and
+    /// the id is reused by the next insert. Callers must drop all references
+    /// to `id` before removing it, since ids are not generational. No-op for
+    /// an id this atlas did not mint or one already removed.
+    pub fn remove(&mut self, id: SpriteId) {
+        if self.sources.get(id.0 as usize).is_none_or(Option::is_none) {
+            return;
+        }
+        let tile = self.sprites[id.0 as usize].tile;
+        if tile.bounds != Rect::ZERO
+            && let Some(Owner::Page(class, idx)) = self.owners.get(tile.atlas.0 as usize)
+        {
+            let (class, idx) = (*class, *idx);
+            self.pages[class as usize][idx as usize].free(tile.bounds);
+        }
+        self.sprites[id.0 as usize] = Sprite {
+            tile: AtlasTile {
+                atlas: AtlasId::default(),
+                bounds: Rect::ZERO,
+            },
+            size: Size::new(0.0, 0.0),
+            physical_width: 0,
+            physical_height: 0,
+        };
+        self.sources[id.0 as usize] = None;
+        self.free_sprites.push(id.0);
     }
 
     /// The sprite `id` names. Panics on an id this atlas did not mint.
@@ -683,5 +723,124 @@ mod tests {
             bounds: Rect::new(8.0, 0.0, 8.0, 8.0),
         };
         assert_ne!(a, b, "different bounds are different tiles");
+    }
+
+    fn img(w: u32, h: u32) -> Bitmap {
+        Bitmap {
+            width: w,
+            height: h,
+            format: Format::Rgba8,
+            pixels: vec![7u8; (w * h) as usize * 4],
+        }
+    }
+
+    fn image_pages(a: &Atlas) -> usize {
+        a.pages().filter(|p| p.class() == Class::Image).count()
+    }
+
+    #[test]
+    fn remove_frees_cells_and_the_next_insert_reuses_them() {
+        let mut a = Atlas::new();
+        let a1 = a.insert(Class::Image, &img(96, 96)).unwrap();
+        let b1 = a.insert(Class::Image, &img(96, 96)).unwrap();
+        assert_eq!(image_pages(&a), 1);
+        let first = a.sprite(a1).tile.bounds;
+        a.remove(a1);
+        assert_eq!(
+            a.sprite(a1).tile.bounds,
+            Rect::ZERO,
+            "removed sprite is empty"
+        );
+        let c1 = a.insert(Class::Image, &img(96, 96)).unwrap();
+        assert_eq!(image_pages(&a), 1, "no new page needed");
+        assert_eq!(a.sprite(c1).tile.bounds, first, "reused the freed cell");
+        assert_eq!(
+            a.sprite(c1).tile.atlas,
+            a.sprite(b1).tile.atlas,
+            "same page"
+        );
+        a.remove(b1);
+        a.remove(c1);
+        assert_eq!(a.sprite(b1).tile.bounds, Rect::ZERO);
+    }
+
+    #[test]
+    fn insert_remove_cycles_never_grow_the_page_count() {
+        let mut a = Atlas::new();
+        for _ in 0..300 {
+            let id = a.insert(Class::Image, &img(96, 96)).unwrap();
+            a.remove(id);
+        }
+        assert_eq!(image_pages(&a), 1, "300 cells would need 2 pages unfixed");
+        // one live sprite still fits the single page
+        let keep = a.insert(Class::Image, &img(96, 96)).unwrap();
+        assert_eq!(image_pages(&a), 1);
+        a.remove(keep);
+    }
+
+    #[test]
+    fn remove_tolerates_unknown_and_repeated_ids() {
+        let mut a = Atlas::new();
+        let id = a.insert(Class::Image, &img(64, 64)).unwrap();
+        a.remove(SpriteId(999)); // never minted
+        a.remove(id);
+        a.remove(id); // already removed — must not double-push onto free_sprites
+        assert_eq!(a.sprite(id).tile.bounds, Rect::ZERO);
+
+        let first = a.insert(Class::Image, &img(64, 64)).unwrap();
+        let second = a.insert(Class::Image, &img(64, 64)).unwrap();
+        assert_ne!(first, second, "repeated remove must not alias sprite ids");
+        assert_ne!(a.sprite(first).tile.bounds, a.sprite(second).tile.bounds);
+    }
+
+    #[test]
+    fn remove_and_reuse_non_aligned_bitmaps() {
+        let mut a = Atlas::new();
+        // 95x95 rounds up to the same 96x96 aligned slot for Class::Image (align = 8).
+        let a1 = a.insert(Class::Image, &img(95, 95)).unwrap();
+        let b1 = a.insert(Class::Image, &img(95, 95)).unwrap();
+        let first_origin = (a.sprite(a1).tile.bounds.x(), a.sprite(a1).tile.bounds.y());
+        a.remove(a1);
+
+        let c1 = a.insert(Class::Image, &img(96, 96)).unwrap();
+        assert_eq!(image_pages(&a), 1, "freed aligned slot should fit 96x96");
+        let reused_origin = (a.sprite(c1).tile.bounds.x(), a.sprite(c1).tile.bounds.y());
+        assert_eq!(reused_origin, first_origin);
+        assert_eq!(a.sprite(c1).tile.atlas, a.sprite(b1).tile.atlas);
+    }
+
+    #[test]
+    fn emptying_page_resets_shelves_for_larger_sprites() {
+        let mut a = Atlas::new();
+        let mut ids = Vec::new();
+        for _ in 0..8 {
+            ids.push(a.insert(Class::Image, &img(64, 64)).unwrap());
+        }
+        for id in ids {
+            a.remove(id);
+        }
+        let big = a.insert(Class::Image, &img(256, 256)).unwrap();
+        assert_eq!(
+            image_pages(&a),
+            1,
+            "empty page resets shelves without fragmentation"
+        );
+        assert_ne!(a.sprite(big).tile.bounds, Rect::ZERO);
+    }
+
+    #[test]
+    fn rebuild_skips_removed_sprites() {
+        let mut a = Atlas::new();
+        let gone = a.insert(Class::Image, &img(96, 96)).unwrap();
+        let live = a.insert(Class::Image, &img(96, 96)).unwrap();
+        a.remove(gone);
+        assert!(a.set_scale(2.0));
+        assert_eq!(a.sprite(gone).tile.bounds, Rect::ZERO, "stays removed");
+        assert_ne!(
+            a.sprite(live).tile.bounds,
+            Rect::ZERO,
+            "live sprite repacked"
+        );
+        assert_eq!(image_pages(&a), 1);
     }
 }

@@ -9,7 +9,9 @@
 //!   The ring owns the op's buffers until [`Ring::finish`] gives them
 //!   back as a [`Completed`]; the submitter keeps the fd open until then.
 //! - Every completion is one [`IoEvent`] signal. The module that owns
-//!   the token finishes it; every other module ignores it.
+//!   the token finishes it; every other module ignores it. An op its owner
+//!   no longer wants (a timeout made moot) is [`Ring::abandon`]ed: the
+//!   ring finishes it, and its owner forgets the token.
 //! - [`Ring::turn`] is one pass: [`BeforeWait`] (the last chance to
 //!   submit), then block for at least one completion, or, while work is
 //!   left ([`App::has_pending_work`]), take only the completions already
@@ -49,7 +51,7 @@
 //! assert_eq!(done.buf, b"hi");
 //! ```
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io;
 use std::os::fd::{AsRawFd, BorrowedFd, OwnedFd, RawFd};
 use std::time::Duration;
@@ -119,6 +121,9 @@ pub struct Ring {
     ops: HashMap<u64, Box<Op>>,
     next: u64,
     done: Vec<IoEvent>,
+    /// Ops in flight that nobody owns any more, the abandoned ones and the
+    /// cancels sent for them: finished here as they complete, unsignalled.
+    abandoned: HashSet<u64>,
     stopped: bool,
 }
 impl Resource for Ring {}
@@ -135,6 +140,7 @@ impl Ring {
             ops: HashMap::new(),
             next: 1,
             done: Vec::new(),
+            abandoned: HashSet::new(),
             stopped: false,
         }
     }
@@ -175,8 +181,33 @@ impl Ring {
         self.submit(fd, Op::poll(events))
     }
 
+    /// Ask the kernel to cancel `target`. Both complete as any op does:
+    /// the target, usually with `-ECANCELED`, and the cancel itself, under
+    /// the token returned; the caller finishes both. For an owner that
+    /// must see the target out (it holds what the op uses), not one that
+    /// just stops caring: that is [`Ring::abandon`].
     pub fn cancel(&mut self, target: Token) -> Token {
         self.submit_raw(-1, Op::cancel(target.0))
+    }
+
+    /// Give `token`'s op up: the ring finishes it, and its owner forgets
+    /// the token. One still in flight is cancelled, and neither its
+    /// completion nor the cancel's is signalled; its buffers and fds are
+    /// dropped once the kernel is done with them. One completed already is
+    /// finished now: an [`IoEvent`] for it still on its way finds no owner.
+    /// A token finished or unknown does nothing.
+    pub fn abandon(&mut self, token: Token) {
+        match self.ops.get(&token.0).map(|op| op.result.is_some()) {
+            None => {}
+            Some(true) => {
+                self.ops.remove(&token.0);
+            }
+            Some(false) => {
+                self.abandoned.insert(token.0);
+                let cancel = self.submit_raw(-1, Op::cancel(token.0));
+                self.abandoned.insert(cancel.0);
+            }
+        }
     }
 
     /// An op on `fd`, into the kernel now, while `fd` is the submitter's:
@@ -256,6 +287,10 @@ impl Ring {
         for cqe in self.uring.completion() {
             let token = cqe.user_data();
             let result = cqe.result();
+            if self.abandoned.remove(&token) {
+                self.ops.remove(&token);
+                continue;
+            }
             if let Some(op) = self.ops.get_mut(&token) {
                 op.result = Some(result);
             }

@@ -117,6 +117,35 @@ fn finish_is_once_and_only_for_own_tokens() {
 }
 
 #[test]
+fn an_abandoned_timeout_never_completes_to_its_owner() {
+    let mut ring = Ring::new(8);
+    let abandoned = ring.timeout(Duration::from_secs(10));
+    ring.abandon(abandoned);
+    // The cancel completes at once; this later timeout is the one waited on.
+    let later = ring.timeout(Duration::from_millis(20));
+    let mut seen = Vec::new();
+    while !seen.contains(&later) {
+        seen.extend(ring.wait().into_iter().map(|e| e.token));
+    }
+    assert_eq!(seen, vec![later], "neither the timeout nor its cancel");
+    assert!(ring.finish(abandoned).is_none(), "the ring finished it");
+    assert!(ring.finish(later).is_some());
+}
+
+#[test]
+fn abandoning_a_completed_op_finishes_it() {
+    let (a, _b) = UnixStream::pair().unwrap();
+    let mut ring = Ring::new(8);
+    let sent = ring.sendmsg(a.as_fd(), b"x".to_vec(), vec![]);
+    wait_for(&mut ring, &[sent]);
+    ring.abandon(sent);
+    assert!(ring.finish(sent).is_none());
+    // Twice, or for a token never issued: nothing.
+    ring.abandon(sent);
+    ring.abandon(ring::Token::from_raw(999));
+}
+
+#[test]
 fn dropping_a_ring_with_a_pending_recv_returns_instead_of_hanging() {
     // `Ring` holds raw pointers (it is not `Send`), so the ring itself is
     // built and dropped inside the watched thread; only the completion

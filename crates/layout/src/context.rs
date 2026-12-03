@@ -112,6 +112,8 @@ pub trait StyleContext {
         edit(self, |s| s.inset.left = v)
     }
 
+    /// The preferred width ÷ height; `None` unsets it. A value that is
+    /// not finite or not positive is stored but ignored by layout.
     fn set_aspect_ratio(&mut self, v: Option<f32>) -> bool {
         edit(self, |s| s.aspect_ratio = v)
     }

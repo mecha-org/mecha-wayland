@@ -204,6 +204,12 @@ pub struct LayoutStyle {
     pub border: Insets<Val>,
     pub inset: Insets<Val>,
 
+    /// Preferred width ÷ height, CSS's `aspect-ratio`: the axis the style
+    /// leaves `Auto` derives from the other, so a height of 100 with a
+    /// ratio of 1.0 lays out 100 wide. What happens to a styled axis then
+    /// depends on the path: an item in a flow keeps its styled sizes,
+    /// while a leaf's height is raised to at least its width ÷ ratio.
+    /// Not finite or not positive reads back to taffy as unset.
     pub aspect_ratio: Option<f32>,
 }
 
@@ -388,6 +394,10 @@ impl LayoutStyle {
         self
     }
 
+    /// The preferred width ÷ height. A ratio that is not finite or not
+    /// positive is not stored; write the field, or
+    /// [`StyleContext::set_aspect_ratio`](crate::StyleContext::set_aspect_ratio),
+    /// to unset.
     pub fn aspect_ratio(mut self, ratio: f32) -> Self {
         self.aspect_ratio = (ratio.is_finite() && ratio > 0.0).then_some(ratio);
         self
@@ -447,6 +457,9 @@ impl CoreStyle for LayoutStyle {
         insets_lp(self.border)
     }
 
+    // The taffy boundary: the field is `pub` and `set_aspect_ratio` takes
+    // any `Option`, so an invalid value can reach the field — and taffy
+    // divides by this ratio, where `0.0` would mean an infinite box.
     fn aspect_ratio(&self) -> Option<f32> {
         self.aspect_ratio.filter(|r| r.is_finite() && *r > 0.0)
     }
@@ -537,6 +550,32 @@ mod tests {
             percent(10.0).length_percentage(),
             LengthPercentage::percent(0.1)
         );
+    }
+
+    #[test]
+    fn aspect_ratio_verb_stores_only_a_valid_ratio() {
+        assert_eq!(
+            LayoutStyle::default().aspect_ratio(2.0).aspect_ratio,
+            Some(2.0)
+        );
+        for bad in [0.0, -1.0, f32::NAN, f32::INFINITY] {
+            assert_eq!(
+                LayoutStyle::default().aspect_ratio(bad).aspect_ratio,
+                None,
+                "{bad} is not a ratio"
+            );
+        }
+    }
+
+    #[test]
+    fn an_invalid_stored_ratio_reads_back_unset_to_taffy() {
+        // The field is `pub`, so an invalid value can reach it; the
+        // getter is the taffy boundary, where it reads back as unset.
+        let mut s = LayoutStyle::default();
+        s.aspect_ratio = Some(0.0);
+        assert_eq!(CoreStyle::aspect_ratio(&s), None);
+        s.aspect_ratio = Some(2.0);
+        assert_eq!(CoreStyle::aspect_ratio(&s), Some(2.0));
     }
 
     #[test]

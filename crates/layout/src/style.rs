@@ -387,6 +387,11 @@ impl LayoutStyle {
         self.inset = e;
         self
     }
+
+    pub fn aspect_ratio(mut self, ratio: f32) -> Self {
+        self.aspect_ratio = (ratio.is_finite() && ratio > 0.0).then_some(ratio);
+        self
+    }
 }
 
 // ---------------------------------------------------------------------------

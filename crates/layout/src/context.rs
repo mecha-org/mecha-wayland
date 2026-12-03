@@ -111,6 +111,10 @@ pub trait StyleContext {
     fn set_left(&mut self, v: Val) -> bool {
         edit(self, |s| s.inset.left = v)
     }
+
+    fn set_aspect_ratio(&mut self, v: Option<f32>) -> bool {
+        edit(self, |s| s.aspect_ratio = v)
+    }
 }
 
 /// crate-private: clone the style, mutate it, write it back. Every

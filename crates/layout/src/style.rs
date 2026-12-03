@@ -203,6 +203,8 @@ pub struct LayoutStyle {
     pub margin: Insets<Val>,
     pub border: Insets<Val>,
     pub inset: Insets<Val>,
+
+    pub aspect_ratio: Option<f32>,
 }
 
 impl Component for LayoutStyle {}
@@ -236,6 +238,7 @@ impl Default for LayoutStyle {
             margin: Insets::all(Val::Px(0.0)),
             border: Insets::all(Val::Px(0.0)),
             inset: Insets::all(Val::Auto),
+            aspect_ratio: None,
         }
     }
 }
@@ -437,6 +440,10 @@ impl CoreStyle for LayoutStyle {
     }
     fn border(&self) -> TRect<LengthPercentage> {
         insets_lp(self.border)
+    }
+
+    fn aspect_ratio(&self) -> Option<f32> {
+        self.aspect_ratio.filter(|r| r.is_finite() && *r > 0.0)
     }
 }
 

@@ -377,6 +377,8 @@ fn layout_root(app: &mut App, root: NodeId) {
         data.query::<(&LayoutStyle, &Measure, &mut ComputedLayout, &mut Scratch)>();
     let mut view = LayoutTree::new(tree, root, styles, measures, layouts, scratch);
     let id = taffy_id(root);
+
+    // taffy calls start here
     compute_root_layout(&mut view, id, TSize::MAX_CONTENT);
     round_layout(&mut view, id);
 }

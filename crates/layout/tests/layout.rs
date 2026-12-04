@@ -818,6 +818,171 @@ fn min_and_max_sizes_clamp_each_axis() {
     assert_eq!(rect(&app, short).x(), 90.0);
 }
 
+/// The ratio only ever fills in the axis the style leaves `Auto`; here
+/// a root's height drives its width, and another root's width drives
+/// its height.
+#[test]
+fn aspect_ratio_derives_the_auto_axis() {
+    let mut app = app();
+    let tall = app
+        .spawn_with(
+            app.root(),
+            Leaf,
+            (
+                LayoutRoot(true),
+                LayoutStyle::default().height(px(100.0)).aspect_ratio(1.0),
+            ),
+        )
+        .id();
+    let wide = app
+        .spawn_with(
+            app.root(),
+            Leaf,
+            (
+                LayoutRoot(true),
+                LayoutStyle::default().width(px(60.0)).aspect_ratio(2.0),
+            ),
+        )
+        .id();
+    app.tick();
+    assert_eq!(rect(&app, tall), Rect::new(0.0, 0.0, 100.0, 100.0));
+    assert_eq!(rect(&app, wide), Rect::new(0.0, 0.0, 60.0, 30.0));
+}
+
+/// Taffy's leaf rule: the ratio floors a leaf's height at its width ÷
+/// ratio, even over a styled height; the width gets no such floor. A
+/// ratio at or below the styled height leaves the box alone.
+#[test]
+fn aspect_ratio_floors_a_leafs_height_at_the_width_ratio() {
+    let mut app = app();
+    let raised = app
+        .spawn_with(
+            app.root(),
+            Leaf,
+            (
+                LayoutRoot(true),
+                LayoutStyle::default()
+                    .size(px(200.0), px(100.0))
+                    .aspect_ratio(1.0),
+            ),
+        )
+        .id();
+    let kept = app
+        .spawn_with(
+            app.root(),
+            Leaf,
+            (
+                LayoutRoot(true),
+                LayoutStyle::default()
+                    .size(px(200.0), px(100.0))
+                    .aspect_ratio(2.0),
+            ),
+        )
+        .id();
+    let not_widened = app
+        .spawn_with(
+            app.root(),
+            Leaf,
+            (
+                LayoutRoot(true),
+                LayoutStyle::default()
+                    .size(px(100.0), px(200.0))
+                    .aspect_ratio(1.0),
+            ),
+        )
+        .id();
+    app.tick();
+    assert_eq!(
+        rect(&app, raised),
+        Rect::new(0.0, 0.0, 200.0, 200.0),
+        "the height was raised to the width"
+    );
+    assert_eq!(
+        rect(&app, kept),
+        Rect::new(0.0, 0.0, 200.0, 100.0),
+        "width/2 is at the styled height"
+    );
+    assert_eq!(
+        rect(&app, not_widened),
+        Rect::new(0.0, 0.0, 100.0, 200.0),
+        "the width gets no floor"
+    );
+}
+
+/// In a flow, both styled axes win: the ratio does not override them.
+#[test]
+fn explicit_sizes_win_over_aspect_ratio_in_a_flex_item() {
+    let mut app = app();
+    let r = root(&mut app, 300.0, 100.0);
+    let item = child(&mut app, r, fixed(50.0, 40.0).aspect_ratio(1.0));
+    app.tick();
+    assert_eq!(rect(&app, item), Rect::new(0.0, 0.0, 50.0, 40.0));
+}
+
+/// In a start-aligned row, an item with a width and a ratio takes the
+/// height the ratio asks for.
+#[test]
+fn aspect_ratio_squares_a_flex_item() {
+    let mut app = app();
+    let r = root(&mut app, 300.0, 100.0);
+    let square = child(
+        &mut app,
+        r,
+        LayoutStyle::default().width(px(50.0)).aspect_ratio(1.0),
+    );
+    let wide = child(
+        &mut app,
+        r,
+        LayoutStyle::default().width(px(40.0)).aspect_ratio(2.0),
+    );
+    app.tick();
+    assert_eq!(rect(&app, square), Rect::new(0.0, 0.0, 50.0, 50.0));
+    assert_eq!(rect(&app, wide), Rect::new(50.0, 0.0, 40.0, 20.0));
+}
+
+/// The default `align_items` is `Stretch`, and CSS stretch wins over a
+/// derived cross size: the item is stretched to the line, and the ratio
+/// only the width respects.
+#[test]
+fn stretch_alignment_beats_the_derived_cross_size() {
+    let mut app = app();
+    let r = app
+        .spawn_with(
+            app.root(),
+            Leaf,
+            (
+                LayoutRoot(true),
+                LayoutStyle::default().size(px(300.0), px(100.0)),
+            ),
+        )
+        .id();
+    let stretched = child(
+        &mut app,
+        r,
+        LayoutStyle::default().width(px(50.0)).aspect_ratio(1.0),
+    );
+    app.tick();
+    assert_eq!(rect(&app, stretched), Rect::new(0.0, 0.0, 50.0, 100.0));
+}
+
+/// The ratio reaches absolute children too: a bead-shaped box.
+#[test]
+fn aspect_ratio_applies_to_absolute_children() {
+    let mut app = app();
+    let r = root(&mut app, 300.0, 100.0);
+    let bead = child(
+        &mut app,
+        r,
+        LayoutStyle::default()
+            .absolute()
+            .inset(Insets::new(auto(), auto(), auto(), px(0.0)))
+            .width(px(24.0))
+            .aspect_ratio(1.0),
+    );
+    app.tick();
+    assert_eq!(rect(&app, bead), Rect::new(0.0, 0.0, 24.0, 24.0));
+}
+
 /// Every side of `padding` and `border` is its own value, and the content
 /// box is inset by the sum of the two on each side.
 #[test]

@@ -15,8 +15,12 @@ fn pages_upload_mono_and_swizzled_image() {
         .insert(Class::Image, &Bitmap { width: 1, height: 1, format: Format::Rgba8, pixels: vec![200, 100, 50, 255] })
         .unwrap();
     let mut pages = Pages::new();
-    pages.upload(&dev, &atlas).unwrap();
+    let changed = pages.upload(&dev, &atlas).unwrap();
     assert!(pages.calls() > 0);
+    let icon_page = atlas.sprite(icon).tile.atlas;
+    let img_page = atlas.sprite(img).tile.atlas;
+    assert!(changed.contains(&icon_page) && changed.contains(&img_page), "new pages are changed: {changed:?}");
+    assert_eq!(pages.upload(&dev, &atlas).unwrap(), Vec::new(), "nothing new, nothing changed");
 
     fn read(pages: &Pages, id: atlas::AtlasId, x: u32, y: u32, n: usize) -> Vec<u8> {
         let p = pages.get(id).unwrap();
@@ -37,7 +41,8 @@ fn pages_upload_mono_and_swizzled_image() {
     let more = atlas
         .insert(Class::Icon, &Bitmap { width: 1, height: 1, format: Format::R8, pixels: vec![77] })
         .unwrap();
-    pages.upload(&dev, &atlas).unwrap();
+    let changed = pages.upload(&dev, &atlas).unwrap();
     let t = atlas.sprite(more).tile;
+    assert_eq!(changed, vec![t.atlas], "only the page with the dirty cell");
     assert_eq!(read(&pages, t.atlas, t.bounds.x() as u32, t.bounds.y() as u32, 1), vec![77]);
 }

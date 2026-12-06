@@ -77,8 +77,9 @@ impl Pages {
     }
 
     /// Brings the BOs up to date with `atlas`: a new generation drops them all, a new page is
-    /// copied whole, a dirty cell is copied alone. External pages are not held.
-    pub fn upload(&mut self, dev: &Device, atlas: &Atlas) -> Result<(), EtnaError> {
+    /// copied whole, a dirty cell is copied alone. External pages are not held. Returns the
+    /// pages that changed (new or with a dirty cell).
+    pub fn upload(&mut self, dev: &Device, atlas: &Atlas) -> Result<Vec<AtlasId>, EtnaError> {
         if atlas.generation() != self.generation {
             self.map.clear();
             self.generation = atlas.generation();
@@ -99,6 +100,7 @@ impl Pages {
             self.map.insert(page.id(), p);
         }
         let mut err = Ok(());
+        let mut dirty = Vec::new();
         atlas.drain_dirty(|page, cell| {
             if fresh.contains(&page.id()) || err.is_err() {
                 return;
@@ -106,9 +108,18 @@ impl Pages {
             if let Some(p) = self.map.get(&page.id()) {
                 err = p.write(page, Some(cell));
                 self.calls += 1;
+                if !fresh.contains(&page.id()) {
+                    dirty.push(page.id());
+                }
             }
         });
-        err
+        err?;
+        for id in dirty {
+            if !fresh.contains(&id) {
+                fresh.push(id);
+            }
+        }
+        Ok(fresh)
     }
 
     pub fn get(&self, id: AtlasId) -> Option<&PageBo> {

@@ -141,10 +141,11 @@ impl Device {
             self.cpu_pages.clear();
             self.generation = atlas.generation();
         }
-        self.pages.upload(&self.hw, atlas).expect("etna2d: page upload");
-        // Keep the CPU copies in step (whole pages: the spike does not track cells twice).
+        let changed = self.pages.upload(&self.hw, atlas).expect("etna2d: page upload");
+        // Keep the CPU copies of changed pages in step (whole pages, every level: a dirty cell
+        // also dirties the mips above it).
         for page in atlas.pages() {
-            if page.class() == Class::External {
+            if page.class() == Class::External || !changed.contains(&page.id()) {
                 continue;
             }
             let entry = self.cpu_pages.entry(page.id()).or_insert_with(|| CpuPage {
@@ -154,11 +155,8 @@ impl Device {
             });
             entry.levels.resize(page.levels() as usize, Vec::new());
             for (k, mine) in entry.levels.iter_mut().enumerate() {
-                let level = page.level(k as u32);
-                if mine[..] != level[..] {
-                    mine.clear();
-                    mine.extend_from_slice(level);
-                }
+                mine.clear();
+                mine.extend_from_slice(page.level(k as u32));
             }
         }
     }

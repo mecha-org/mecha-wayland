@@ -42,6 +42,7 @@ members = [
     "crates/atlas",
     "crates/geometry",
     "crates/gles",
+    "crates/etna2d",
     "crates/interactivity",
     "crates/layout",
     "crates/paint",
@@ -69,6 +70,7 @@ dbus = { path = "crates/dbus" }
 atlas = { path = "crates/atlas" }
 geometry = { path = "crates/geometry" }
 gles = { path = "crates/gles" }
+etna2d = { path = "crates/etna2d" }
 interactivity = { path = "crates/interactivity" }
 layout = { path = "crates/layout" }
 paint = { path = "crates/paint" }

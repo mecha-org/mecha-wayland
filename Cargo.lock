@@ -212,6 +212,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "etna2d"
+version = "0.1.0"
+dependencies = [
+ "atlas",
+ "geometry",
+ "libloading",
+ "render",
+ "rustix",
+]
+
+[[package]]
 name = "euclid"
 version = "0.22.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"

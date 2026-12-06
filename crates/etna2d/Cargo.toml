@@ -1,0 +1,12 @@
+[package]
+name = "etna2d"
+version = "0.1.0"
+edition = "2024"
+description = "Spike: draws a render::Queue on the etnaviv GC520L 2D core"
+
+[dependencies]
+atlas.workspace = true
+geometry.workspace = true
+render.workspace = true
+libloading.workspace = true
+rustix = { version = "1.0.7", features = ["event", "fs", "time"] }

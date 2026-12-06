@@ -44,9 +44,9 @@ fn image(rect: Rect, tile: Rect, page: u32, z: f32) -> Command {
 fn queue(cmds: &[Command]) -> Queue {
     let whole = Rect::new(0.0, 0.0, W as f32, H as f32);
     let (o, t): (Vec<Command>, Vec<Command>) = cmds.iter().partition(|c| c.is_opaque());
-    // GLES's opaque list is nearest first; the planner must not rely on list order there.
+    // As `Scene::finish`: opaque nearest first (stable, so equal z keeps emission order).
     let mut o = o;
-    o.reverse();
+    o.sort_by(|a, b| b.z.total_cmp(&a.z));
     Queue {
         size: Size::new(W as f32, H as f32),
         scale: 1.0,
@@ -413,4 +413,35 @@ fn equal_keys_mean_equal_pixels() {
         }
     }
     assert!(shared > 1000, "the cache should share most pieces, shared {shared}");
+}
+
+#[test]
+fn opaque_glyphs_at_equal_z_keep_the_first_like_gles() {
+    // One run: every glyph at the same z. GLES (depth LESS, drawn in list order) keeps the
+    // first glyph's whole box where they overlap, so it must be painted last.
+    let bg = Color::rgb(1.0, 1.0, 1.0);
+    let a = opaque(sprite(Rect::new(10.0, 10.0, 8.0, 12.0), Rect::new(0.0, 0.0, 8.0, 12.0), 1, 2.0), bg);
+    let b = opaque(sprite(Rect::new(15.0, 10.0, 8.0, 12.0), Rect::new(8.0, 0.0, 8.0, 12.0), 1, 2.0), bg);
+    let (ops, _) = plan(&queue(&[a, b]), &classes);
+    assert_eq!(ops.len(), 5, "{ops:#?}");
+    assert_eq!(ops[1], Op::Fill { rects: vec![ir(15, 10, 8, 12)], argb: 0xffffffff }, "b first");
+    assert_eq!(ops[3], Op::Fill { rects: vec![ir(10, 10, 8, 12)], argb: 0xffffffff }, "a last, over b");
+}
+
+#[test]
+fn equal_z_ties_follow_gles_program_order() {
+    // GLES draws the opaque pass grouped by program (fill, sprite, image, box), stable: at
+    // equal z an opaque fill listed after a box is drawn before it, and wins.
+    let boxed = {
+        let mut c = opaque(quad(Rect::new(10.0, 10.0, 20.0, 20.0), Color::rgb(1.0, 0.0, 0.0), 2.0), Color::BLACK);
+        c.radii = Corners::all(4.0);
+        c
+    };
+    let fill = opaque(quad(Rect::new(10.0, 10.0, 20.0, 20.0), Color::rgb(0.0, 0.0, 1.0), 2.0), Color::BLACK);
+    let ops = plan(&queue(&[boxed, fill]), &classes).0;
+    assert_eq!(ops.last(), Some(&Op::Fill { rects: vec![ir(10, 10, 20, 20)], argb: 0xff0000ff }), "{ops:#?}");
+    // A translucent command at the same z as an opaque one is rejected where it wrote.
+    let over = quad(Rect::new(10.0, 10.0, 20.0, 20.0), Color::rgba(0.0, 1.0, 0.0, 0.5), 2.0);
+    let ops = plan(&queue(&[fill, over]), &classes).0;
+    assert_eq!(ops.last(), Some(&Op::Fill { rects: vec![ir(10, 10, 20, 20)], argb: 0xff0000ff }), "{ops:#?}");
 }

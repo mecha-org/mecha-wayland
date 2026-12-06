@@ -69,12 +69,27 @@ pub fn plan(q: &Queue, class: &dyn Fn(AtlasId) -> Class) -> (Vec<Op>, PlanStats)
     }
     push(&mut ops, Op::Fill { rects, argb });
 
-    // Painter's order: z ascending; ties keep opaque first, then list order.
-    let mut all: Vec<(&Command, &[geometry::Rect])> = Vec::new();
-    all.extend(q.opaque.commands.iter().map(|c| (c, &q.opaque.scissor[..])));
-    all.extend(q.translucent.commands.iter().map(|c| (c, &q.translucent.scissor[..])));
-    all.sort_by(|a, b| a.0.z.total_cmp(&b.0.z));
-    for (c, scissor) in all {
+    // Painter's order, z ascending. Ties as GLES's depth test (LESS) settles them: the
+    // translucent pass is rejected where an opaque command wrote, so it goes under; among
+    // opaque commands the first GLES draws wins, so they go in reverse of its draw order
+    // (the list grouped by program, stable).
+    let program = |c: &Command| match Kind::of(c) {
+        Kind::Fill => 0,
+        Kind::Sprite => 1,
+        Kind::Image => 2,
+        Kind::Box => 3,
+    };
+    let mut gles_order: Vec<usize> = (0..q.opaque.commands.len()).collect();
+    gles_order.sort_by_key(|&i| program(&q.opaque.commands[i]));
+    let mut all: Vec<(&Command, &[geometry::Rect], (u8, isize))> = Vec::new();
+    for (n, &i) in gles_order.iter().enumerate() {
+        all.push((&q.opaque.commands[i], &q.opaque.scissor[..], (1, -(n as isize))));
+    }
+    for (i, c) in q.translucent.commands.iter().enumerate() {
+        all.push((c, &q.translucent.scissor[..], (0, i as isize)));
+    }
+    all.sort_by(|a, b| a.0.z.total_cmp(&b.0.z).then(a.2.cmp(&b.2)));
+    for (c, scissor, _) in all {
         stats.commands += 1;
         command(&mut ops, &mut stats, c, scissor, class);
     }

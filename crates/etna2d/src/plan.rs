@@ -61,10 +61,8 @@ pub fn plan(q: &Queue, class: &dyn Fn(AtlasId) -> Class) -> (Vec<Op>, PlanStats)
     let mut ops = Vec::new();
     let mut stats = PlanStats::default();
     let clear = q.clear;
-    let argb = 0xff00_0000
-        | (crate::shade::unorm8(clear.r) as u32) << 16
-        | (crate::shade::unorm8(clear.g) as u32) << 8
-        | crate::shade::unorm8(clear.b) as u32;
+    // GLES clears to the colour premultiplied, alpha included (an XRGB target ignores it).
+    let argb = pm_argb([clear.r * clear.a, clear.g * clear.a, clear.b * clear.a, clear.a].map(crate::shade::unorm8));
     let rects: Vec<IRect> = q.scissor.iter().filter_map(|&r| outward(r)).collect();
     if rects.is_empty() {
         return (ops, stats);
@@ -98,9 +96,10 @@ fn outward(r: geometry::Rect) -> Option<IRect> {
     nonempty(IRect::new(x0, y0, x1 - x0, y1 - y0))
 }
 
-/// The pixels whose centre lies strictly inside `r`; `None` if none.
+/// The pixels GL rasterises for `r`: centre on or after the left/top edge and before the
+/// right/bottom one (the top-left rule); `None` if none.
 fn centres(r: geometry::Rect) -> Option<IRect> {
-    let span = |a: f32, b: f32| ((a - 0.5).floor() as i32 + 1, (b - 0.5).ceil() as i32);
+    let span = |a: f32, b: f32| ((a - 0.5).ceil() as i32, (b - 0.5).ceil() as i32);
     let (x0, x1) = span(r.x(), r.right());
     let (y0, y1) = span(r.y(), r.bottom());
     nonempty(IRect::new(x0, y0, x1 - x0, y1 - y0))
@@ -228,7 +227,10 @@ fn command(ops: &mut Vec<Op>, stats: &mut PlanStats, c: &Command, scissor: &[geo
                 && r.bottom_left == 0.0
                 && !c.is_grayscale()
                 && (col.r, col.g, col.b) == (1.0, 1.0, 1.0);
-            if !plain || !aligned {
+            // One filter pass is measured safe up to 16x per axis. A downscale is baked: GLES
+            // samples the mip chain there, which the filter blit cannot.
+            let in_range = |src: f32, dst: f32| (1.0..=16.0).contains(&(dst / src));
+            if !plain || !aligned || !in_range(t.width(), c.rect.width()) || !in_range(t.height(), c.rect.height()) {
                 return whole_bake(ops);
             }
             background(ops);

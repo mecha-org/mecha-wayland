@@ -91,7 +91,7 @@ fn none(_: f32, _: f32) -> [f32; 4] {
 
 fn centre_in(r: Rect, x: i32, y: i32) -> bool {
     let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
-    cx > r.x() && cx < r.right() && cy > r.y() && cy < r.bottom()
+    cx >= r.x() && cx < r.right() && cy >= r.y() && cy < r.bottom()
 }
 
 /// Quads only: every command shaded per pixel, in z order.
@@ -117,7 +117,7 @@ fn truth(q: &Queue) -> Vec<Px> {
 
 fn run(ops: &[Op]) -> Vec<Px> {
     let mut fb = vec![[0u8; 4]; (W * H) as usize];
-    let mut put = |fb: &mut Vec<Px>, x: i32, y: i32, s: Px, blend: Blend| {
+    let put = |fb: &mut Vec<Px>, x: i32, y: i32, s: Px, blend: Blend| {
         let p = &mut fb[(y * W + x) as usize];
         *p = match blend {
             Blend::Copy => s,

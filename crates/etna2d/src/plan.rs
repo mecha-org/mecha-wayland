@@ -165,6 +165,54 @@ fn bake(c: &Command, area: IRect) -> BakeReq {
     BakeReq { key: key(c, area), cmd: *c, area }
 }
 
+/// Where a nine-patch piece sits along one axis of its box.
+#[derive(Clone, Copy, PartialEq)]
+enum Axis {
+    /// Within the reach of the near (left/top) edge.
+    Start,
+    /// Within the reach of the far (right/bottom) edge.
+    End,
+    /// A one-pixel strip of a band: its pixels do not depend on where along the axis it is.
+    Mid,
+}
+
+/// A quad piece's key, anchored on the edges it is near, so that the same corner or band
+/// strip of a box that moved or changed size bakes once. Keys are in the shader's own
+/// coordinates: it measures a pixel from the truncated origin (`v_rel`, see `shade`), so a
+/// start-anchored piece is keyed by its integer offset from `trunc(edge)` and an end-anchored
+/// one by its distance from `trunc(edge) + size`. A piece that crosses the box's centre on
+/// an anchored axis takes the full key: there the shader picks the other corner's radius.
+fn quad_key(c: &Command, area: IRect, ax: Axis, ay: Axis) -> BakeKey {
+    let axis = |h: &mut std::collections::hash_map::DefaultHasher, a: Axis, at: i32, len: i32, edge: f32, size: f32| -> bool {
+        let rel = at - edge as i32;
+        let half = size * 0.5;
+        match a {
+            Axis::Start if (rel + len) as f32 - 0.5 < half => (0u8, rel, len).hash(h),
+            Axis::End if rel as f32 + 0.5 > half => (1u8, len, (size - rel as f32).to_bits()).hash(h),
+            Axis::Mid => (2u8, len).hash(h),
+            _ => return false,
+        }
+        true
+    };
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    if !axis(&mut h, ax, area.x, area.w, c.rect.x(), c.rect.width()) || !axis(&mut h, ay, area.y, area.h, c.rect.y(), c.rect.height())
+    {
+        return key(c, area);
+    }
+    let f = |v: f32, h: &mut std::collections::hash_map::DefaultHasher| v.to_bits().hash(h);
+    for col in [c.color, c.border_color, c.background] {
+        for v in [col.r, col.g, col.b, col.a] {
+            f(v, &mut h);
+        }
+    }
+    let (r, b) = (c.radii, c.border);
+    for v in [r.top_left, r.top_right, r.bottom_right, r.bottom_left, b.top, b.right, b.bottom, b.left] {
+        f(v, &mut h);
+    }
+    c.flags.hash(&mut h);
+    h.finish()
+}
+
 /// The regions a command may write: its pixels, cut by its clip and each scissor rect.
 fn regions(c: &Command, scissor: &[geometry::Rect]) -> Vec<IRect> {
     let Some(p) = centres(c.rect) else { return Vec::new() };
@@ -273,14 +321,16 @@ fn quad(ops: &mut Vec<Op>, c: &Command, p: IRect, regions: &[IRect], blend: Blen
             Blend::Over { .. } => push(ops, Op::TintOnes { rects, argb }),
         }
     };
-    let baked = |ops: &mut Vec<Op>, piece: IRect| {
+    let baked = |ops: &mut Vec<Op>, piece: IRect, key: BakeKey| {
         let pairs: Vec<_> = cut(piece, regions).into_iter().map(|d| (IRect::new(d.x - piece.x, d.y - piece.y, d.w, d.h), d)).collect();
         if !pairs.is_empty() {
-            push(ops, Op::Baked { bake: bake(c, piece), pairs, blend });
+            push(ops, Op::Baked { bake: BakeReq { key, cmd: *c, area: piece }, pairs, blend });
         }
     };
+    let along = |i: usize| [Axis::Start, Axis::Mid, Axis::End][i];
+    let anchored = |area: IRect, i: usize, j: usize| BakeReq { key: quad_key(c, area, along(i), along(j)), cmd: *c, area };
     if kl + kr >= p.w || kt + kb >= p.h {
-        if p.w == 1 && p.h == 1 { constant(ops, p) } else { baked(ops, p) }
+        if p.w == 1 && p.h == 1 { constant(ops, p) } else { baked(ops, p, key(c, p)) }
         return;
     }
     let xs = [p.x, p.x + kl, p.x + p.w - kr, p.x + p.w];
@@ -296,7 +346,7 @@ fn quad(ops: &mut Vec<Op>, c: &Command, p: IRect, regions: &[IRect], blend: Blen
                     let clips = cut(piece, regions);
                     if !clips.is_empty() {
                         let strip = IRect::new(piece.x, piece.y, 1, piece.h);
-                        push(ops, Op::Stretched { bake: bake(c, strip), dst: piece, clips, blend });
+                        push(ops, Op::Stretched { bake: anchored(strip, i, j), dst: piece, clips, blend });
                     }
                 }
                 // A band along y: varies with x only.
@@ -305,11 +355,11 @@ fn quad(ops: &mut Vec<Op>, c: &Command, p: IRect, regions: &[IRect], blend: Blen
                     let clips = cut(piece, regions);
                     if !clips.is_empty() {
                         let strip = IRect::new(piece.x, piece.y, piece.w, 1);
-                        push(ops, Op::Stretched { bake: bake(c, strip), dst: piece, clips, blend });
+                        push(ops, Op::Stretched { bake: anchored(strip, i, j), dst: piece, clips, blend });
                     }
                 }
                 (false, false) if piece.w == 1 && piece.h == 1 => constant(ops, piece),
-                (false, false) => baked(ops, piece),
+                (false, false) => baked(ops, piece, anchored(piece, i, j).key),
             }
         }
     }

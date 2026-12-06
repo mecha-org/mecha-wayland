@@ -327,3 +327,90 @@ fn merges_adjacent_same_tint() {
     assert_eq!(ops.len(), 2, "{ops:#?}");
     assert!(matches!(&ops[1], Op::Tint { pairs, .. } if pairs.len() == 5));
 }
+
+fn bake_keys(ops: &[Op]) -> Vec<(IRect, BakeKey)> {
+    ops.iter()
+        .filter_map(|o| match o {
+            Op::Baked { bake, .. } | Op::Stretched { bake, .. } => Some((bake.area, bake.key)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn corner_keys_ignore_size_and_position() {
+    let mut a = quad(Rect::new(20.0, 20.0, 100.0, 40.0), Color::rgb(0.2, 0.6, 0.4), 2.0);
+    a.radii = Corners::all(8.0);
+    a.border = Insets::all(2.0);
+    a.border_color = Color::rgb(1.0, 0.0, 0.0);
+    let mut b = a;
+    b.rect = Rect::new(31.0, 45.0, 137.0, 52.0);
+    let (ka, kb) = (bake_keys(&plan(&queue(&[a]), &classes).0), bake_keys(&plan(&queue(&[b]), &classes).0));
+    assert_eq!(ka.len(), 8, "4 corners + 4 strips");
+    let keys = |k: &[(IRect, BakeKey)]| k.iter().map(|(_, k)| *k).collect::<Vec<_>>();
+    assert_eq!(keys(&ka), keys(&kb), "same radius, border and colours: same tiles");
+    // A different fractional width changes the right-hand pieces only.
+    let mut c = a;
+    c.rect = Rect::new(20.0, 20.0, 100.0 + 2.0 / 3.0, 40.0);
+    let kc = keys(&bake_keys(&plan(&queue(&[c]), &classes).0));
+    assert_ne!(keys(&ka), kc);
+    assert_eq!(keys(&ka)[0], kc[0], "the top-left corner is unchanged");
+}
+
+#[test]
+fn equal_keys_mean_equal_pixels() {
+    // A few styles over many sizes and positions (thirds of a pixel, as at scale 3): every
+    // baked piece sharing a key must shade to the same pixels, or the cache serves wrong ones.
+    let mut rng = 11u64;
+    let mut f = || {
+        rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (rng >> 40) as f32 / (1u64 << 24) as f32
+    };
+    let styles: Vec<(Corners<f32>, Insets<f32>)> = vec![
+        (Corners::all(8.0), Insets::all(0.0)),
+        (Corners::all(6.0), Insets::all(2.0)),
+        (Corners::new(10.0, 0.0, 4.0, 10.0), Insets::new(1.0, 3.0, 0.0, 2.0)),
+        (Corners::all(0.0), Insets::all(3.0)),
+    ];
+    let mut seen: std::collections::HashMap<BakeKey, (Vec<[u8; 4]>, IRect, Command)> = std::collections::HashMap::new();
+    let mut shared = 0;
+    for i in 0..400 {
+        let (radii, border) = styles[i % styles.len()];
+        let third = |f: &mut dyn FnMut() -> f32| (f() * 3.0).floor() / 3.0;
+        let w = 2.0 + (f() * 60.0).floor() + third(&mut f);
+        let h = 2.0 + (f() * 40.0).floor() + third(&mut f);
+        let (x, y) = ((f() * 80.0).floor() + third(&mut f), (f() * 60.0).floor() + third(&mut f));
+        let mut c = quad(Rect::new(x, y, w, h), Color::rgba(0.2, 0.6, 0.4, 0.8), 2.0);
+        c.radii = Corners::new(
+            radii.top_left.min(w.min(h) / 2.0),
+            radii.top_right.min(w.min(h) / 2.0),
+            radii.bottom_right.min(w.min(h) / 2.0),
+            radii.bottom_left.min(w.min(h) / 2.0),
+        );
+        c.border = border;
+        c.border_color = Color::rgb(1.0, 0.0, 0.0);
+        for op in plan(&queue(&[c]), &classes).0 {
+            let b = match op {
+                Op::Baked { bake, .. } | Op::Stretched { bake, .. } => bake,
+                _ => continue,
+            };
+            let a = b.area;
+            let px: Vec<[u8; 4]> =
+                (a.y..a.y + a.h).flat_map(|y| (a.x..a.x + a.w).map(move |x| (x, y))).map(|(x, y)| shade(&b.cmd, x, y, &none)).collect();
+            match seen.get(&b.key) {
+                Some((prev, pa, pc)) => {
+                    shared += 1;
+                    assert!(
+                        prev == &px,
+                        "case {i}: key {} reused for different pixels:\n area {a:?} rect {:?}\n first area {pa:?} rect {:?} radii {:?}",
+                        b.key, c.rect, pc.rect, pc.radii
+                    );
+                }
+                None => {
+                    seen.insert(b.key, (px, a, b.cmd));
+                }
+            }
+        }
+    }
+    assert!(shared > 1000, "the cache should share most pieces, shared {shared}");
+}

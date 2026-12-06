@@ -37,7 +37,8 @@ pub struct FrameStats {
     pub plan_us: u32,
     pub bake_us: u32,
     pub build_us: u32,
-    pub submit_wait_us: u32,
+    /// Handing the frame to the 2D core (not waiting for it).
+    pub submit_us: u32,
     pub words: u32,
     pub ops: u32,
     pub commands: u32,
@@ -93,6 +94,8 @@ pub struct Device {
     bakes: bake::Bakes<Arc<Tile>>,
     ones: Arc<Bo>,
     stats: FrameStats,
+    /// The fence of the last submit, for `finish`.
+    pending: Option<hw::device::SyncFileFence>,
 }
 
 impl Device {
@@ -113,6 +116,7 @@ impl Device {
             bakes: bake::Bakes::new(BAKE_BUDGET),
             ones,
             stats: FrameStats::default(),
+            pending: None,
         })
     }
 
@@ -161,6 +165,14 @@ impl Device {
         }
     }
 
+    /// Waits until the 2D core has run everything submitted so far (1 s, then panics: a hung
+    /// core). Nothing needs it for correctness; benches use it to time the core.
+    pub fn finish(&mut self) {
+        if let Some(f) = self.pending.take() {
+            assert!(f.wait(1000).expect("etna2d: fence wait"), "etna2d: 2D core did not finish in 1 s");
+        }
+    }
+
     pub fn upload_calls(&self) -> u64 {
         self.pages.calls()
     }
@@ -186,7 +198,9 @@ impl Device {
             pairs.push((IRect::new(x + bx, y + by, w, h), IRect::new(x, y, w, h)));
         }
         c.blit(&dst, &src, Blend::Copy, &pairs);
-        self.hw.submit_wait(&c).expect("etna2d: shift");
+        if let Some(f) = self.hw.submit_all(&c).expect("etna2d: shift") {
+            self.pending = Some(f);
+        }
     }
 
     pub fn draw(&mut self, target: &Target, queue: &render::Queue) {
@@ -269,14 +283,18 @@ impl Device {
             }
         }
         let t2 = Instant::now();
-        self.hw.submit_wait(&c).expect("etna2d: submit");
+        // No wait: the 2D core runs it in order after anything already queued; the target's
+        // implicit fence holds back whoever reads it next (`read`, the compositor, KMS).
+        if let Some(f) = self.hw.submit_all(&c).expect("etna2d: submit") {
+            self.pending = Some(f);
+        }
         let t3 = Instant::now();
         let us = |d: std::time::Duration| d.as_micros() as u32;
         self.stats = FrameStats {
             plan_us: us(t1 - t0),
             bake_us: us(bake_time),
             build_us: us(t2 - t1) - us(bake_time),
-            submit_wait_us: us(t3 - t2),
+            submit_us: us(t3 - t2),
             words: c.words.len() as u32,
             ops: ps.ops,
             commands: ps.commands,

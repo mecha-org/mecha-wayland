@@ -363,6 +363,18 @@ impl Device {
         }
         Ok(())
     }
+
+    /// [`Device::submit`] split at op boundaries into streams that fit, none waited for: the
+    /// 2D core runs them in order, and the BOs they touch carry implicit fences that
+    /// `cpu_prep`, another process's submit or a KMS commit wait on. The last stream's fence,
+    /// `None` for an empty `cmd`.
+    pub fn submit_all(&mut self, cmd: &CmdBuf) -> Result<Option<SyncFileFence>, EtnaError> {
+        let mut last = None;
+        for r in cmd.split_ops(MAX_SUBMIT_WORDS) {
+            last = Some(self.submit(&cmd.slice(r))?);
+        }
+        Ok(last)
+    }
 }
 
 /// The fence fd `etna_cmd_stream_flush2` returned, or `None` if the submit failed.

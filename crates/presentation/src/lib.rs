@@ -1546,6 +1546,9 @@ fn on_frame(app: &mut App, f: &Frame) {
         entry.wanting = true;
         return;
     }
+    // Spike: `MECHA_FRAME_STATS=1` logs each drawn frame (upload + shift + draw, CPU side;
+    // etna2d's draw includes its wait for the 2D core, gles only queues).
+    let t0 = std::time::Instant::now();
     s.device.upload(atlas);
     if let Some((sh, j)) = shifted {
         s.device.shift(
@@ -1557,6 +1560,10 @@ fn on_frame(app: &mut App, f: &Frame) {
     }
     let slot = &mut slots.slots[i];
     s.device.draw(&slot.target, queue);
+    if std::env::var_os("MECHA_FRAME_STATS").is_some() {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+        eprintln!("MWFRAME {:.3} {} us", now.as_secs_f64(), t0.elapsed().as_micros());
+    }
     if entry.scale != entry.scale_sent {
         entry.surface.set_buffer_scale(&mut wl, entry.scale);
         entry.scale_sent = entry.scale;

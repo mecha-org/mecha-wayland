@@ -10,7 +10,7 @@ use super::device::Bo;
 use super::filter::{bilinear_kernel_3tap, vr_axis};
 use super::regs::*;
 /// Largest surface side the 2D core takes.
-pub(crate) const MAX_DIM: u32 = 8192;
+pub const MAX_DIM: u32 = 8192;
 
 #[cfg(test)]
 pub use super::regs::{
@@ -30,21 +30,21 @@ const SUPERTILE_VERSION: u32 = 2;
 
 /// Index into [`CmdBuf::bos`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct BoId(pub(crate) usize);
+pub struct BoId(pub usize);
 
 /// A word of the stream that the kernel patches with a BO's GPU address.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Reloc {
+pub struct Reloc {
     /// Index of the placeholder word in [`CmdBuf::words`].
-    pub(crate) word: usize,
-    pub(crate) bo: BoId,
-    pub(crate) offset: u32,
-    pub(crate) write: bool,
+    pub word: usize,
+    pub bo: BoId,
+    pub offset: u32,
+    pub write: bool,
 }
 
 /// Memory layout of a surface.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Tiling {
+pub enum Tiling {
     Linear,
     /// `DRM_FORMAT_MOD_VIVANTE_TILED`.
     Tiled,
@@ -54,24 +54,34 @@ pub(crate) enum Tiling {
 
 /// How a source is combined with the destination.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Blend {
+pub enum Blend {
     /// Replace the destination.
     Copy,
     /// Premultiplied OVER, the source scaled by `global_alpha / 255`.
     Over { global_alpha: u8 },
 }
 
+/// The four blend registers one op loads, as raw values: `ALPHA_CONTROL`,
+/// `GLOBAL_SRC_COLOR`, `ALPHA_MODES`, `COLOR_MULTIPLY_MODES`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BlendRegs {
+    pub control: u32,
+    pub global: u32,
+    pub modes: u32,
+    pub multiply: u32,
+}
+
 /// A rectangle in 2D-core pixel coordinates; `x2 = x + w`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Rect {
-    pub(crate) x: i32,
-    pub(crate) y: i32,
-    pub(crate) w: i32,
-    pub(crate) h: i32,
+pub struct Rect {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
 }
 
 impl Rect {
-    pub(crate) const fn new(x: i32, y: i32, w: i32, h: i32) -> Self {
+    pub const fn new(x: i32, y: i32, w: i32, h: i32) -> Self {
         Rect { x, y, w, h }
     }
 
@@ -80,7 +90,7 @@ impl Rect {
     }
 
     /// The overlap of two rectangles, `None` if it is empty.
-    pub(crate) fn intersect(&self, o: &Rect) -> Option<Rect> {
+    pub fn intersect(&self, o: &Rect) -> Option<Rect> {
         let x = self.x.max(o.x);
         let y = self.y.max(o.y);
         let x2 = (self.x.saturating_add(self.w)).min(o.x.saturating_add(o.w));
@@ -100,35 +110,35 @@ impl Rect {
 
 /// A chroma plane of a YUV source: where the 2D core reads it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct PlaneDesc {
-    pub(crate) bo: BoId,
+pub struct PlaneDesc {
+    pub bo: BoId,
     /// Byte offset of the plane's first sample in the BO.
-    pub(crate) offset: u32,
+    pub offset: u32,
     /// Bytes per row.
-    pub(crate) stride: u32,
+    pub stride: u32,
 }
 
 /// A surface as the 2D core sees it: one plane in one BO, plus the U and V planes of a planar
 /// YUV source (`DE_UPLANE_*`, `DE_VPLANE_*`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct SurfDesc {
-    pub(crate) bo: BoId,
+pub struct SurfDesc {
+    pub bo: BoId,
     /// Byte offset of the first pixel in the BO.
-    pub(crate) offset: u32,
+    pub offset: u32,
     /// Bytes per row (of tiles, for tiled layouts, as the 2D core expects).
-    pub(crate) stride: u32,
-    pub(crate) width: u32,
-    pub(crate) height: u32,
+    pub stride: u32,
+    pub width: u32,
+    pub height: u32,
     /// `DE_FORMAT_*`.
-    pub(crate) format: u32,
-    pub(crate) tiling: Tiling,
+    pub format: u32,
+    pub tiling: Tiling,
     /// Whether the alpha channel is meaningful (ARGB) or undefined (XRGB, read as opaque).
-    pub(crate) has_alpha: bool,
+    pub has_alpha: bool,
     /// The U plane: NV12's interleaved UV plane, or I420/YV12's U (Cb) plane. `None` for RGB and
     /// packed YUV.
-    pub(crate) u: Option<PlaneDesc>,
+    pub u: Option<PlaneDesc>,
     /// The V (Cr) plane of I420/YV12. `None` otherwise.
-    pub(crate) v: Option<PlaneDesc>,
+    pub v: Option<PlaneDesc>,
 }
 
 impl SurfDesc {
@@ -137,7 +147,7 @@ impl SurfDesc {
     }
 
     /// Whether the 2D core reads this surface as YUV (converted to RGB by the filter blit only).
-    pub(crate) fn is_yuv(&self) -> bool {
+    pub fn is_yuv(&self) -> bool {
         matches!(
             self.format,
             DE_FORMAT_NV12 | DE_FORMAT_YV12 | DE_FORMAT_YUY2 | DE_FORMAT_UYVY
@@ -159,18 +169,18 @@ fn refuse_yuv(op: &str, src: &SurfDesc) -> bool {
 /// A 2D-pipe command buffer, copied into an `etna_cmd_stream` by `Device::submit`.
 #[derive(Debug, Default)]
 pub struct CmdBuf {
-    pub(crate) words: Vec<u32>,
+    pub words: Vec<u32>,
     /// Sorted by `word`, strictly increasing.
-    pub(crate) relocs: Vec<Reloc>,
+    pub relocs: Vec<Reloc>,
     /// Word index just past each op; a submit may split only here.
-    pub(crate) op_ends: Vec<usize>,
-    pub(crate) bos: Vec<Arc<Bo>>,
+    pub op_ends: Vec<usize>,
+    pub bos: Vec<Arc<Bo>>,
 }
 
 impl CmdBuf {
     /// An empty buffer for host tests, whose [`SurfDesc`]s use made-up [`BoId`]s.
     #[cfg(test)]
-    pub(crate) fn new_for_test() -> Self {
+    pub fn new_for_test() -> Self {
         Self::default()
     }
 
@@ -218,7 +228,7 @@ impl CmdBuf {
 impl CmdBuf {
     /// The [`BoId`] of `bo` in this buffer, adding it on first use. The buffer keeps it alive
     /// until the buffer is dropped, i.e. past the submit.
-    pub(crate) fn add_bo(&mut self, bo: &Arc<Bo>) -> BoId {
+    pub fn add_bo(&mut self, bo: &Arc<Bo>) -> BoId {
         match self.bos.iter().position(|b| Arc::ptr_eq(b, bo)) {
             Some(i) => BoId(i),
             None => {
@@ -229,7 +239,7 @@ impl CmdBuf {
     }
 
     /// Fill `rects` of `dst` with `argb` (no blending). Rects are clipped to `dst`.
-    pub(crate) fn clear(&mut self, dst: &SurfDesc, argb: u32, rects: &[Rect]) {
+    pub fn clear(&mut self, dst: &SurfDesc, argb: u32, rects: &[Rect]) {
         let target = dst.bounds();
         let rects: Vec<Rect> = rects.iter().filter_map(|r| r.intersect(&target)).collect();
         for chunk in rects.chunks(OP_RECTS_MAX) {
@@ -244,7 +254,7 @@ impl CmdBuf {
     /// 1:1 copy or blend of `src` into `dst`, one `(src rect, dst rect)` pair at a time.
     /// Each pair is clipped to both surfaces.
     /// Never from a YUV source (see [`refuse_yuv`]).
-    pub(crate) fn blit(&mut self, dst: &SurfDesc, src: &SurfDesc, blend: Blend, pairs: &[(Rect, Rect)]) {
+    pub fn blit(&mut self, dst: &SurfDesc, src: &SurfDesc, blend: Blend, pairs: &[(Rect, Rect)]) {
         if refuse_yuv("blit", src) {
             return;
         }
@@ -270,6 +280,54 @@ impl CmdBuf {
         }
     }
 
+    /// [`Self::blit`] with the blend registers given raw: for sources whose colour comes from
+    /// `GLOBAL_SRC_COLOR`, such as an A8 coverage tile tinted by a colour.
+    pub fn blit_with(&mut self, dst: &SurfDesc, src: &SurfDesc, regs: BlendRegs, pairs: &[(Rect, Rect)]) {
+        if refuse_yuv("blit_with", src) {
+            return;
+        }
+        let (sb, db) = (src.bounds(), dst.bounds());
+        let pairs: Vec<(Rect, Rect)> = pairs
+            .iter()
+            .filter_map(|(s, d)| {
+                assert!(s.w == d.w && s.h == d.h, "blit is 1:1: {s:?} -> {d:?}");
+                let (dx, dy) = (d.x - s.x, d.y - s.y);
+                let d = s.intersect(&sb)?.translate(dx, dy).intersect(&db)?;
+                Some((d.translate(-dx, -dy), d))
+            })
+            .collect();
+        for chunk in pairs.chunks(OP_RECTS_MAX) {
+            self.dst_block(dst, VIVS_DE_DEST_CONFIG_COMMAND_BIT_BLT);
+            self.src_block(src);
+            self.blend_regs(regs);
+            for (s, d) in chunk {
+                self.src_rect(s);
+                self.draw_rects(std::slice::from_ref(d));
+            }
+            self.finish_op();
+        }
+    }
+
+    /// An A8 coverage source tinted by `argb_pm` (premultiplied ARGB) and blended OVER `dst`,
+    /// 1:1 per pair: `out = c_pm * m + dst * (1 - c.a * m)`.
+    ///
+    /// Measured on the GC520L (rev 0x5341): an A8 source reads as `(m, G.rgb)`, its colour
+    /// taken from `GLOBAL_SRC_COLOR`; `SRC_PREMULTIPLY` scales it by `m` and the SCALED alpha
+    /// mode gives `m * G.a`. Within 2 of GLES per channel, mostly one low at small `m` (the
+    /// core truncates its 8-bit products where GLES rounds).
+    pub fn tint(&mut self, dst: &SurfDesc, src: &SurfDesc, argb_pm: u32, pairs: &[(Rect, Rect)]) {
+        debug_assert_eq!(src.format, DE_FORMAT_A8, "tint reads an A8 source");
+        let regs = BlendRegs {
+            control: VIVS_DE_ALPHA_CONTROL_ENABLE_ON,
+            global: argb_pm,
+            modes: VIVS_DE_ALPHA_MODES_GLOBAL_SRC_ALPHA_MODE_SCALED
+                | VIVS_DE_ALPHA_MODES_SRC_BLENDING_MODE(DE_BLENDMODE_ONE)
+                | VIVS_DE_ALPHA_MODES_DST_BLENDING_MODE(DE_BLENDMODE_INVERSED),
+            multiply: VIVS_DE_COLOR_MULTIPLY_MODES_SRC_PREMULTIPLY_ENABLE,
+        };
+        self.blit_with(dst, src, regs, pairs);
+    }
+
     /// Nearest-neighbour scale of `src_rect` of a LINEAR `src` onto `dst_rect` of `dst`,
     /// writing only inside `clips` (each clipped to `dst_rect` and `dst`).
     ///
@@ -279,7 +337,7 @@ impl CmdBuf {
     /// starts at the edge and the source origin moves on by the skipped pixels, rounded down to
     /// a whole source pixel.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn stretch(
+    pub fn stretch(
         &mut self,
         dst: &SurfDesc,
         src: &SurfDesc,
@@ -355,7 +413,7 @@ impl CmdBuf {
     /// and blended as XRGB; its U/V planes are programmed with the source. One pass per target
     /// window (`ONE_PASS_FILTER_BLT`).
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn filter(
+    pub fn filter(
         &mut self,
         dst: &SurfDesc,
         src: &SurfDesc,
@@ -446,13 +504,13 @@ impl CmdBuf {
 
     /// A full stall barrier as an op of its own: everything before it has written memory before
     /// anything after it runs. Between a de-tile blit and the filter op reading its target.
-    pub(crate) fn barrier(&mut self) {
+    pub fn barrier(&mut self) {
         self.finish_vr_op();
     }
 
     /// Word ranges of at most `max_words` each, cut only at op boundaries, covering every word
     /// once. A single op longer than `max_words` gets a range of its own.
-    pub(crate) fn split_ops(&self, max_words: usize) -> Vec<Range<usize>> {
+    pub fn split_ops(&self, max_words: usize) -> Vec<Range<usize>> {
         let tail = (self.op_ends.last() != Some(&self.words.len()) && !self.words.is_empty())
             .then_some(self.words.len());
         let mut out = Vec::new();
@@ -473,7 +531,7 @@ impl CmdBuf {
     /// The words of `range` (from [`Self::split_ops`]) as a buffer of their own: relocs and op
     /// ends rebased to the slice, every BO kept (so `BoId`s stay valid and alive until the
     /// slice is dropped).
-    pub(crate) fn slice(&self, range: Range<usize>) -> CmdBuf {
+    pub fn slice(&self, range: Range<usize>) -> CmdBuf {
         let start = range.start;
         CmdBuf {
             words: self.words[range.clone()].to_vec(),
@@ -736,10 +794,14 @@ impl CmdBuf {
                 )
             }
         };
-        self.state(VIVS_DE_ALPHA_CONTROL, control);
-        self.state(VIVS_DE_GLOBAL_SRC_COLOR, global);
-        self.state(VIVS_DE_ALPHA_MODES, modes);
-        self.state(VIVS_DE_COLOR_MULTIPLY_MODES, multiply);
+        self.blend_regs(BlendRegs { control, global, modes, multiply });
+    }
+
+    fn blend_regs(&mut self, r: BlendRegs) {
+        self.state(VIVS_DE_ALPHA_CONTROL, r.control);
+        self.state(VIVS_DE_GLOBAL_SRC_COLOR, r.global);
+        self.state(VIVS_DE_ALPHA_MODES, r.modes);
+        self.state(VIVS_DE_COLOR_MULTIPLY_MODES, r.multiply);
     }
 
     /// `DRAW_2D` commands of at most 256 rects. The rects must be non-empty and
@@ -1935,6 +1997,49 @@ mod tests {
         oversize_filter(&mut c, 16, 10002, 16, 1000);
         oversize_filter(&mut c, 16, 100, 8193, 4);
         assert!(c.is_empty());
+    }
+
+    // --- raw blend registers ----------------------------------------------------------------
+
+    #[test]
+    fn blit_with_emits_the_given_blend_registers() {
+        let mut c = CmdBuf::new_for_test();
+        let mut a8 = src(Tiling::Linear);
+        a8.format = DE_FORMAT_A8;
+        let regs = BlendRegs { control: 1, global: 0x8040_2010, modes: 0x1234, multiply: 0x0201 };
+        c.blit_with(&dst(), &a8, regs, &[(R, R)]);
+        assert_eq!(c.op_ends.len(), 1);
+        let cmds = decode_op(&c, 0);
+        assert_eq!(last_write(&cmds, VIVS_DE_ALPHA_CONTROL), 1);
+        assert_eq!(last_write(&cmds, VIVS_DE_GLOBAL_SRC_COLOR), 0x8040_2010);
+        assert_eq!(last_write(&cmds, VIVS_DE_ALPHA_MODES), 0x1234);
+        assert_eq!(last_write(&cmds, VIVS_DE_COLOR_MULTIPLY_MODES), 0x0201);
+        assert_eq!(
+            last_write(&cmds, VIVS_DE_SRC_CONFIG) & VIVS_DE_SRC_CONFIG_SOURCE_FORMAT__MASK,
+            VIVS_DE_SRC_CONFIG_SOURCE_FORMAT(DE_FORMAT_A8)
+        );
+        assert_eq!(draw_counts(&cmds), vec![1]);
+    }
+
+    #[test]
+    fn tint_is_premultiplied_global_scaled_alpha_src_premultiply() {
+        let mut c = CmdBuf::new_for_test();
+        let mut a8 = src(Tiling::Linear);
+        a8.format = DE_FORMAT_A8;
+        c.tint(&dst(), &a8, 0x8040_2010, &[(R, R)]);
+        let cmds = decode_op(&c, 0);
+        assert_eq!(last_write(&cmds, VIVS_DE_GLOBAL_SRC_COLOR), 0x8040_2010);
+        assert_eq!(
+            last_write(&cmds, VIVS_DE_ALPHA_MODES),
+            VIVS_DE_ALPHA_MODES_GLOBAL_SRC_ALPHA_MODE_SCALED
+                | VIVS_DE_ALPHA_MODES_SRC_BLENDING_MODE(DE_BLENDMODE_ONE)
+                | VIVS_DE_ALPHA_MODES_DST_BLENDING_MODE(DE_BLENDMODE_INVERSED)
+        );
+        assert_eq!(
+            last_write(&cmds, VIVS_DE_COLOR_MULTIPLY_MODES),
+            VIVS_DE_COLOR_MULTIPLY_MODES_SRC_PREMULTIPLY_ENABLE
+        );
+        assert_eq!(last_write(&cmds, VIVS_DE_ALPHA_CONTROL), VIVS_DE_ALPHA_CONTROL_ENABLE_ON);
     }
 
     // --- YUV sources ----------------------------------------------------------------------------

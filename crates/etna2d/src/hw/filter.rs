@@ -5,18 +5,18 @@
 //! GC520L, rev 0x5341).
 
 /// Kernel phases: row `r` is the sub-pixel offset `0.5 - r / 32`.
-pub(crate) const KERNEL_PHASES: usize = 17;
+pub const KERNEL_PHASES: usize = 17;
 /// Slots per phase; the taps are centred on slot 4.
-pub(crate) const KERNEL_TAPS: usize = 9;
+pub const KERNEL_TAPS: usize = 9;
 /// Words of a packed kernel table: two 1.14 coefficients per word.
-pub(crate) const KERNEL_DWORDS: usize = (KERNEL_PHASES * KERNEL_TAPS).div_ceil(2);
+pub const KERNEL_DWORDS: usize = (KERNEL_PHASES * KERNEL_TAPS).div_ceil(2);
 
 /// The packed HORI/VERTI kernel table for a 3-tap bilinear filter, as the kernel registers take it:
 /// 17 phases × 9 slots of signed 1.14 fixed point, two per word (low half first). Row `r` is
 /// phase offset `0.5 - r/32` (armada `etnaviv_xv.c` layout), each row sums to `0x4000` with any
 /// rounding remainder on slot 4, and only slots 3–5 can be non-zero. Tap `idx` of a row sits at
 /// `x = idx - 4 + 0.5` relative to the row's offset, weighted by the bilinear (tent) function.
-pub(crate) fn bilinear_kernel_3tap() -> [u32; KERNEL_DWORDS] {
+pub fn bilinear_kernel_3tap() -> [u32; KERNEL_DWORDS] {
     const HALF: usize = 1; // 3 taps
     let mut vals = [0i16; KERNEL_DWORDS * 2];
     for row in 0..KERNEL_PHASES {
@@ -51,11 +51,11 @@ pub(crate) fn bilinear_kernel_3tap() -> [u32; KERNEL_DWORDS] {
 
 /// One axis of a VR scale in 16.16 fixed point.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct VrAxis {
+pub struct VrAxis {
     /// `VR_SOURCE_ORIGIN` for the first destination pixel.
-    pub(crate) origin: u32,
+    pub origin: u32,
     /// `STRETCH_FACTOR`: source pixels per destination pixel.
-    pub(crate) step: u32,
+    pub step: u32,
 }
 
 /// The VR programming that maps `src_w` source pixels from `src_x0` onto `dst_w` destination
@@ -65,7 +65,7 @@ pub(crate) struct VrAxis {
 /// `origin = src_x0 + 0.5·step` gives GL's centre sampling `src_x0 + (i + 0.5)·step − 0.5`
 /// (measured on the i.MX8MP GC520L, rev 0x5341: no residual shift at scales 0.45–2, 1:1
 /// bit-exact). Negative origins wrap modulo 2^32, as the 32-bit register does.
-pub(crate) fn vr_axis(src_x0: f64, src_w: f64, dst_w: i32) -> VrAxis {
+pub fn vr_axis(src_x0: f64, src_w: f64, dst_w: i32) -> VrAxis {
     let scale = src_w / dst_w as f64;
     VrAxis {
         origin: ((src_x0 + 0.5 * scale) * 65536.0).round() as i64 as u32,

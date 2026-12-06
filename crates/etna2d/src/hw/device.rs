@@ -19,7 +19,7 @@ use super::{
 
 /// The `sync_file` out-fence of a submit.
 #[derive(Debug)]
-pub struct SyncFileFence(pub(crate) OwnedFd);
+pub struct SyncFileFence(pub OwnedFd);
 
 impl SyncFileFence {
     /// Blocks until the job signals, at most `timeout_ms`; `false` on timeout.
@@ -38,11 +38,11 @@ impl SyncFileFence {
 
 /// Command stream size in 32-bit words: the kernel rejects a submit whose stream is larger than
 /// 128 KiB ("submit arguments out of size limits", `etnaviv_ioctl_gem_submit`).
-pub(crate) const STREAM_WORDS: u32 = 128 * 1024 / 4;
+pub const STREAM_WORDS: u32 = 128 * 1024 / 4;
 /// Words libdrm keeps free at the end of a stream for the kernel's LINK.
 const END_CLEARANCE: u32 = 2;
 /// Most words one [`Device::submit`] takes.
-pub(crate) const MAX_SUBMIT_WORDS: usize = (STREAM_WORDS - END_CLEARANCE) as usize;
+pub const MAX_SUBMIT_WORDS: usize = (STREAM_WORDS - END_CLEARANCE) as usize;
 /// Cores probed per render node.
 const MAX_CORES: u32 = 4;
 

@@ -294,6 +294,13 @@ impl Device {
             return (t.clone(), 0);
         }
         let (w, h) = (b.area.w as u32, b.area.h as u32);
+        if w * h >= 4096 && std::env::var_os("MECHA_FRAME_STATS").is_some() {
+            let c = &b.cmd;
+            eprintln!(
+                "etna2d bake {w}x{h} key {:016x} gen {} kind {} rect {:?} tile {:?} flags {:x} color {:?}",
+                b.key, self.generation, c.kind(), c.rect, c.tile, c.flags, c.color
+            );
+        }
         let stride = (w * 4).next_multiple_of(64);
         let bo = Arc::new(Bo::new(&self.hw, stride * h).expect("etna2d: bake bo"));
         let page = self.cpu_pages.get(&b.cmd.tile.atlas);

@@ -2,5 +2,6 @@
 pub mod hw;
 pub mod bake;
 pub mod pages;
+pub mod plan;
 pub mod shade;
 pub mod target;

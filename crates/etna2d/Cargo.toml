@@ -10,3 +10,6 @@ geometry.workspace = true
 render.workspace = true
 libloading.workspace = true
 rustix = { version = "1.0.7", features = ["event", "fs", "time"] }
+
+[dev-dependencies]
+gles.workspace = true

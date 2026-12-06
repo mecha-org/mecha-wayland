@@ -756,6 +756,7 @@ dependencies = [
  "animation",
  "app",
  "atlas",
+ "etna2d",
  "geometry",
  "gles",
  "interactivity",

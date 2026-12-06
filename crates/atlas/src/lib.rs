@@ -231,7 +231,13 @@ enum Source {
     },
     /// Device pixels, re-packed as they are.
     Bitmap { class: Class, bitmap: Bitmap },
+    /// An image drawn at `size` logical pixels: resampled from `bitmap` (bounded at
+    /// `SIZED_SOURCE_MAX`) to `ceil(size * scale)` device pixels, and again on every rebuild.
+    Sized { bitmap: Bitmap, size: Size },
 }
+
+/// The longest side kept of a `insert_image` source, for rebuilds at another scale.
+const SIZED_SOURCE_MAX: u32 = 1024;
 
 /// Every pixel a sprite can name, and the ids that name them. A plain
 /// resource: no system, no event, no signal of its own. Writers call it
@@ -338,6 +344,10 @@ impl Atlas {
                     ),
                 ),
                 Source::Bitmap { class, bitmap } => (*class, Cow::Borrowed(bitmap)),
+                Source::Sized { bitmap, size } => {
+                    let (w, h) = self.device(*size);
+                    (Class::Image, Cow::Owned(bitmap.sized(w, h)))
+                }
             };
             let size = self.sprites[n].size;
             if !Page::fits(class, bitmap.width, bitmap.height) {
@@ -464,6 +474,27 @@ impl Atlas {
             bitmap: bitmap.clone(),
         };
         Ok(self.push(tile, size, bitmap, source))
+    }
+
+    /// Insert an image (`Rgba8`, straight alpha) drawn at `size` logical pixels: packed at
+    /// exactly `ceil(size * scale)` device pixels, resampled (`Bitmap::sized`) from a copy
+    /// bounded at 1024 px a side, and again on every rebuild. Every backend then draws it
+    /// 1:1, and a source of any size costs only its drawn size in the atlas. `Error::Class`
+    /// for another format; `Error::TooLarge` if the drawn size does not fit an empty page.
+    pub fn insert_image(&mut self, bitmap: &Bitmap, size: Size) -> Result<SpriteId, Error> {
+        if bitmap.format != Format::Rgba8 {
+            return Err(Error::Class);
+        }
+        let source = bitmap.clone().fit(SIZED_SOURCE_MAX);
+        let (w, h) = self.device(size);
+        let packed = if bitmap.width == 0 || bitmap.height == 0 { bitmap.clone() } else { source.sized(w, h) };
+        let tile = self.place(Class::Image, &packed)?;
+        Ok(self.push(tile, size, &packed, Source::Sized { bitmap: source, size }))
+    }
+
+    /// Device pixels for `size` logical at the current scale.
+    fn device(&self, size: Size) -> (u32, u32) {
+        ((size.width * self.scale).ceil() as u32, (size.height * self.scale).ceil() as u32)
     }
 
     /// Insert an SVG as a `Class::Icon` whose longer side is `size`

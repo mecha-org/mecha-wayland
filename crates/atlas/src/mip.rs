@@ -136,6 +136,96 @@ impl Bitmap {
     }
 }
 
+impl Bitmap {
+    /// Resample to exactly `width` x `height`: an area average where a side shrinks, bilinear
+    /// where it grows, in premultiplied space (so transparent pixels do not darken edges);
+    /// straight alpha out. Both sides clamp to at least 1. Allocates `f32`s for the whole
+    /// source: halve big sources with `fit` first.
+    pub fn resize(&self, width: u32, height: u32) -> Bitmap {
+        let (w, h) = (width.max(1), height.max(1));
+        let ch = self.format.bytes() as usize;
+        let alpha = ch == 4;
+        let mut src: Vec<f32> = self.pixels.iter().map(|&v| v as f32).collect();
+        if alpha {
+            for p in src.chunks_exact_mut(4) {
+                let a = p[3] / 255.0;
+                for c in &mut p[..3] {
+                    *c *= a;
+                }
+            }
+        }
+        // Rows, then columns.
+        let wx = weights(self.width, w);
+        let mut mid = vec![0f32; (w * self.height) as usize * ch];
+        for y in 0..self.height as usize {
+            for (x, ws) in wx.iter().enumerate() {
+                for &(j, k) in ws {
+                    for c in 0..ch {
+                        mid[(y * w as usize + x) * ch + c] += src[(y * self.width as usize + j) * ch + c] * k;
+                    }
+                }
+            }
+        }
+        let wy = weights(self.height, h);
+        let mut out = vec![0f32; (w * h) as usize * ch];
+        for (y, ws) in wy.iter().enumerate() {
+            for &(j, k) in ws {
+                for x in 0..w as usize {
+                    for c in 0..ch {
+                        out[(y * w as usize + x) * ch + c] += mid[(j * w as usize + x) * ch + c] * k;
+                    }
+                }
+            }
+        }
+        let mut pixels = Vec::with_capacity(out.len());
+        for p in out.chunks_exact(ch) {
+            if alpha {
+                let a = p[3];
+                for &c in &p[..3] {
+                    pixels.push(if a > 0.0 { (c * 255.0 / a).round().clamp(0.0, 255.0) as u8 } else { 0 });
+                }
+                pixels.push(a.round().clamp(0.0, 255.0) as u8);
+            } else {
+                pixels.extend(p.iter().map(|v| v.round().clamp(0.0, 255.0) as u8));
+            }
+        }
+        Bitmap { width: w, height: h, format: self.format, pixels }
+    }
+
+    /// `resize`, after halving with `fit` while the source is at least twice the target.
+    pub fn sized(&self, width: u32, height: u32) -> Bitmap {
+        let (w, h) = (width.max(1), height.max(1));
+        let mut b = self.clone();
+        while b.width >= 2 * w && b.height >= 2 * h {
+            let side = b.width.max(b.height) / 2;
+            b = b.fit(side);
+        }
+        b.resize(w, h)
+    }
+}
+
+/// Per destination index along one axis: the source indices and weights (summing to 1).
+fn weights(src: u32, dst: u32) -> Vec<Vec<(usize, f32)>> {
+    let s = src as f32 / dst as f32;
+    (0..dst)
+        .map(|i| {
+            if dst < src {
+                let (a, b) = (i as f32 * s, (i + 1) as f32 * s);
+                (a.floor() as usize..(b.ceil() as usize).min(src as usize))
+                    .map(|j| (j, ((b.min(j as f32 + 1.0) - a.max(j as f32)) / s)))
+                    .filter(|&(_, k)| k > 0.0)
+                    .collect()
+            } else {
+                let x = ((i as f32 + 0.5) * s - 0.5).clamp(0.0, (src - 1) as f32);
+                let j0 = x.floor() as usize;
+                let f = x - j0 as f32;
+                let j1 = (j0 + 1).min(src as usize - 1);
+                vec![(j0, 1.0 - f), (j1, f)]
+            }
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -257,5 +347,42 @@ mod tests {
         let f = b.fit(0);
         assert_eq!((f.width, f.height), (1, 1));
         assert_eq!(f.pixels.len(), 1);
+    }
+}
+
+#[cfg(test)]
+mod resize_tests {
+    use crate::{Bitmap, Format};
+
+    fn row(px: &[[u8; 4]]) -> Bitmap {
+        Bitmap { width: px.len() as u32, height: 1, format: Format::Rgba8, pixels: px.concat() }
+    }
+
+    #[test]
+    fn resize_averages_the_area() {
+        let b = row(&[[10, 10, 10, 255], [20, 20, 20, 255], [30, 30, 30, 255], [40, 40, 40, 255]]).resize(2, 1);
+        assert_eq!((b.width, b.height), (2, 1));
+        assert_eq!(b.pixels, vec![15, 15, 15, 255, 35, 35, 35, 255]);
+    }
+
+    #[test]
+    fn resize_weights_colour_by_alpha() {
+        // A transparent red next to an opaque blue averages to half-transparent blue.
+        let b = row(&[[255, 0, 0, 0], [0, 0, 255, 255]]).resize(1, 1);
+        assert_eq!(b.pixels, vec![0, 0, 255, 128]);
+    }
+
+    #[test]
+    fn resize_up_keeps_the_ends() {
+        let b = row(&[[0, 0, 0, 255], [200, 200, 200, 255]]).resize(4, 1);
+        let r: Vec<u8> = b.pixels.chunks(4).map(|p| p[0]).collect();
+        assert_eq!((r[0], r[3]), (0, 200));
+        assert!(r.windows(2).all(|w| w[0] <= w[1]), "{r:?}");
+    }
+
+    #[test]
+    fn resize_mono() {
+        let b = Bitmap { width: 2, height: 2, format: Format::R8, pixels: vec![0, 100, 200, 100] }.resize(1, 1);
+        assert_eq!(b.pixels, vec![100]);
     }
 }

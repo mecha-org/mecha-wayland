@@ -2,11 +2,24 @@
 
 use crate::{Bitmap, Error, Format};
 
+/// The most decoded RGBA bytes `from_png` allocates: 64 MiB, a 4096 px square.
+pub const MAX_DECODE_BYTES: u64 = 64 << 20;
+
 impl Bitmap {
     /// Decode a PNG of any colour type and bit depth to `Rgba8`, straight
     /// alpha, no colour management. Grey becomes three equal channels;
     /// missing alpha becomes 255.
+    ///
+    /// A PNG whose decoded pixels would pass `MAX_DECODE_BYTES` is refused from its header,
+    /// before anything is allocated: `Error::TooLarge` (with `max` the largest square side).
     pub fn from_png(bytes: &[u8]) -> Result<Bitmap, Error> {
+        if bytes.len() >= 24 && &bytes[12..16] == b"IHDR" {
+            let w = u32::from_be_bytes(bytes[16..20].try_into().expect("4 bytes"));
+            let h = u32::from_be_bytes(bytes[20..24].try_into().expect("4 bytes"));
+            if w as u64 * h as u64 * 4 > MAX_DECODE_BYTES {
+                return Err(Error::TooLarge { width: w, height: h, max: ((MAX_DECODE_BYTES / 4) as f64).sqrt() as u32 });
+            }
+        }
         let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
         decoder.set_transformations(png::Transformations::normalize_to_color8());
         let mut reader = decoder.read_info().map_err(Error::Png)?;
@@ -174,6 +187,51 @@ mod tests {
         let at = (5 * 10 + 5) * 4;
         for (got, want) in b.pixels[at..at + 4].iter().zip([255u8, 0, 0, 128]) {
             assert!(got.abs_diff(want) <= 1, "{:?}", &b.pixels[at..at + 4]);
+        }
+    }
+}
+
+#[cfg(test)]
+mod limit_tests {
+    use super::*;
+
+    fn crc(bytes: &[u8]) -> u32 {
+        let mut c = !0u32;
+        for &b in bytes {
+            c ^= b as u32;
+            for _ in 0..8 {
+                c = if c & 1 != 0 { 0xedb8_8320 ^ (c >> 1) } else { c >> 1 };
+            }
+        }
+        !c
+    }
+
+    fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
+        out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        let start = out.len();
+        out.extend_from_slice(kind);
+        out.extend_from_slice(data);
+        let c = crc(&out[start..]);
+        out.extend_from_slice(&c.to_be_bytes());
+    }
+
+    /// A PNG header claiming `w` x `h` RGBA8 (no pixel data: only the header is read).
+    fn header_only(w: u32, h: u32) -> Vec<u8> {
+        let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
+        let mut ihdr = Vec::new();
+        ihdr.extend_from_slice(&w.to_be_bytes());
+        ihdr.extend_from_slice(&h.to_be_bytes());
+        ihdr.extend_from_slice(&[8, 6, 0, 0, 0]);
+        chunk(&mut out, b"IHDR", &ihdr);
+        chunk(&mut out, b"IEND", &[]);
+        out
+    }
+
+    #[test]
+    fn a_huge_png_is_refused_before_decoding() {
+        match Bitmap::from_png(&header_only(10_000, 10_000)) {
+            Err(Error::TooLarge { width, height, .. }) => assert_eq!((width, height), (10_000, 10_000)),
+            other => panic!("want TooLarge, got {other:?}"),
         }
     }
 }

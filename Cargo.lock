@@ -190,6 +190,7 @@ dependencies = [
  "app",
  "dbus",
  "ring",
+ "rustix",
  "smallvec",
 ]
 

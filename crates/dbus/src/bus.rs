@@ -358,7 +358,7 @@ impl Module for DBusModule {
             .system(on_before_wait)
             .system(on_io)
             .pending_check(|app| app.resource::<DBus>().has_work());
-        let uid = auth::effective_uid().expect("dbus: read the effective uid");
+        let uid = auth::effective_uid();
         let mut conns: Vec<Connection> = Vec::new();
         for (id, source) in self.buses {
             assert!(

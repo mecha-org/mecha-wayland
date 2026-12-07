@@ -91,7 +91,7 @@ pub(crate) fn connect(s: &str) -> io::Result<UnixStream> {
 pub(crate) fn session() -> String {
     env::var("DBUS_SESSION_BUS_ADDRESS").unwrap_or_else(|_| {
         let dir = env::var("XDG_RUNTIME_DIR")
-            .unwrap_or_else(|_| format!("/run/user/{}", auth::effective_uid().unwrap_or(0)));
+            .unwrap_or_else(|_| format!("/run/user/{}", auth::effective_uid()));
         format!("unix:path={dir}/bus")
     })
 }

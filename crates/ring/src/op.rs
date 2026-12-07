@@ -17,7 +17,11 @@ pub(crate) enum Kind {
     Recv,
     Read,
     Send,
-    Timeout,
+    /// On `CLOCK_BOOTTIME`, which counts time asleep, when `boottime`;
+    /// otherwise on `CLOCK_MONOTONIC`, which doesn't.
+    Timeout {
+        boottime: bool,
+    },
     /// Readiness interests belong only to poll operations.
     Poll {
         events: u32,
@@ -146,11 +150,12 @@ impl Op {
         op
     }
 
-    /// A timeout that completes after `after` with `-ETIME`.
-    pub(crate) fn timeout(after: Duration) -> Box<Op> {
+    /// A timeout that completes after `after` with `-ETIME`, on
+    /// `CLOCK_BOOTTIME` when `boottime`.
+    pub(crate) fn timeout(after: Duration, boottime: bool) -> Box<Op> {
         // SAFETY: as in `recv`.
         Box::new(Op {
-            kind: Kind::Timeout,
+            kind: Kind::Timeout { boottime },
             buf: Vec::new(),
             fds: Vec::new(),
             raw_fds: Vec::new(),
@@ -217,7 +222,10 @@ impl Op {
             Kind::Send => opcode::SendMsg::new(types::Fd(fd), &self.msg)
                 .flags(libc::MSG_NOSIGNAL as u32)
                 .build(),
-            Kind::Timeout => opcode::Timeout::new(&self.ts).build(),
+            Kind::Timeout { boottime: false } => opcode::Timeout::new(&self.ts).build(),
+            Kind::Timeout { boottime: true } => opcode::Timeout::new(&self.ts)
+                .flags(types::TimeoutFlags::BOOTTIME)
+                .build(),
             Kind::Poll { events } => opcode::PollAdd::new(types::Fd(fd), events).build(),
             Kind::AsyncCancel { target } => opcode::AsyncCancel::new(target).build(),
         }

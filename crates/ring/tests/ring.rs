@@ -133,6 +133,21 @@ fn an_abandoned_timeout_never_completes_to_its_owner() {
 }
 
 #[test]
+fn a_boottime_timeout_completes_like_a_monotonic_one() {
+    let mut ring = Ring::new(8);
+    let start = std::time::Instant::now();
+    let t = ring.timeout_boottime(Duration::from_millis(20));
+    let done = loop {
+        if let Some(e) = ring.wait().into_iter().find(|e| e.token == t) {
+            break e;
+        }
+    };
+    assert!(start.elapsed() >= Duration::from_millis(20));
+    assert_eq!(done.result, -libc::ETIME);
+    assert!(ring.finish(t).is_some());
+}
+
+#[test]
 fn abandoning_a_completed_op_finishes_it() {
     let (a, _b) = UnixStream::pair().unwrap();
     let mut ring = Ring::new(8);

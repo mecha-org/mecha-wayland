@@ -167,7 +167,16 @@ impl Ring {
     /// any other op; its `Completed` is empty. Dropping the ring cancels
     /// it.
     pub fn timeout(&mut self, after: Duration) -> Token {
-        self.submit_raw(-1, Op::timeout(after))
+        self.submit_raw(-1, Op::timeout(after, false))
+    }
+
+    /// [`Ring::timeout`], counting time the system spends asleep: on
+    /// `CLOCK_BOOTTIME`, where `timeout` is on `CLOCK_MONOTONIC`, which
+    /// stands still in suspend. For a wait that is about wall time passing,
+    /// such as a lockout: due while asleep, it completes as the system
+    /// wakes.
+    pub fn timeout_boottime(&mut self, after: Duration) -> Token {
+        self.submit_raw(-1, Op::timeout(after, true))
     }
 
     /// Watch `fd` once for readiness matching the `poll(2)` mask `events`.

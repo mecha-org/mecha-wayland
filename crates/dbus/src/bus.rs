@@ -11,7 +11,7 @@ use crate::address;
 use crate::auth;
 use crate::client::{CallId, MethodCall, ObjectRef};
 use crate::connection::{Connection, DAEMON, DAEMON_PATH, READ_CAPACITY};
-use crate::matching::{MatchId, MatchRule};
+use crate::matching::{MatchId, MatchRule, OwnerWatch};
 use crate::message::Message;
 use crate::names::{BusName, ErrorName, InterfaceName, MemberName, ObjectPath};
 use crate::server::{ExportError, ExportId, IncomingCall, InterfaceSpec, PropertyError};
@@ -243,6 +243,22 @@ impl<'a> Bus<'a> {
     pub fn remove_match(&mut self, id: MatchId) {
         if id.bus == self.conn.id {
             self.conn.remove_match(id);
+        }
+    }
+
+    /// Follow who owns `name`: a service's well-known name, to see it come
+    /// and go, or a peer's unique name, to see it leave. The owner arrives
+    /// as `OwnerChanged`, first as the daemon answers (a peer already gone
+    /// answers `None`), then at every change. The rule is in place before
+    /// the daemon answers, so no change falls in between.
+    pub fn watch_owner(&mut self, name: impl Into<BusName>) -> OwnerWatch {
+        self.conn.watch_owner(name.into())
+    }
+
+    /// No more `OwnerChanged` for `watch`.
+    pub fn unwatch_owner(&mut self, watch: OwnerWatch) {
+        if watch.bus == self.conn.id {
+            self.conn.unwatch_owner(watch);
         }
     }
 

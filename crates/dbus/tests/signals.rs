@@ -154,6 +154,97 @@ fn a_well_known_sender_follows_its_owner() {
     assert_eq!(s[0].msg.sender().unwrap().as_str(), ":1.7");
 }
 
+#[derive(Default)]
+struct Owners(Vec<(OwnerWatch, String, Option<String>)>);
+impl Resource for Owners {}
+
+fn owners(f: &mut FakeBus) -> Vec<(OwnerWatch, String, Option<String>)> {
+    std::mem::take(&mut f.app.resource_mut::<Owners>().0)
+}
+
+fn owner_changed(name: &str, old: &str, new: &str) -> Message {
+    Message::signal(
+        "/org/freedesktop/DBus",
+        "org.freedesktop.DBus",
+        "NameOwnerChanged",
+    )
+    .with_sender("org.freedesktop.DBus")
+    .with_body(&(name, old, new))
+}
+
+fn watching(f: &mut FakeBus, name: &str) -> OwnerWatch {
+    if !f.app.has_resource::<Owners>() {
+        f.app
+            .init_resource::<Owners>()
+            .system(|app, e: &OwnerChanged| {
+                let e = e.clone();
+                app.resource_mut::<Owners>().0.push((
+                    e.watch,
+                    e.name.as_str().to_owned(),
+                    e.owner.map(|o| o.as_str().to_owned()),
+                ));
+            });
+    }
+    f.app
+        .resource_mut::<DBus>()
+        .session()
+        .watch_owner(BusName::new(name).unwrap())
+}
+
+#[test]
+fn a_watch_says_the_owner_then_every_change() {
+    let mut f = fake();
+    f.owners.insert("org.bluez".into(), ":1.5".into());
+    let w = watching(&mut f, "org.bluez");
+    f.turn();
+    let calls: Vec<String> = f
+        .received()
+        .iter()
+        .filter_map(|m| m.member().map(|m| m.as_str().to_owned()))
+        .collect();
+    assert_eq!(calls, ["AddMatch", "GetNameOwner"], "the rule goes first");
+    assert_eq!(
+        owners(&mut f),
+        [(w, "org.bluez".into(), Some(":1.5".into()))]
+    );
+
+    f.send(owner_changed("org.bluez", ":1.5", ""));
+    f.send(owner_changed("org.bluez", "", ":1.9"));
+    f.turn();
+    assert_eq!(
+        owners(&mut f),
+        [
+            (w, "org.bluez".into(), None),
+            (w, "org.bluez".into(), Some(":1.9".into())),
+        ]
+    );
+
+    f.app.resource_mut::<DBus>().session().unwatch_owner(w);
+    f.send(owner_changed("org.bluez", ":1.9", ""));
+    f.turn();
+    assert!(owners(&mut f).is_empty(), "no news once unwatched");
+    assert_eq!(named(&mut f, "RemoveMatch").len(), 1);
+}
+
+#[test]
+fn a_peer_already_gone_is_said_gone() {
+    let mut f = fake();
+    f.gone.push(":1.42".into());
+    let gone = watching(&mut f, ":1.42");
+    let here = watching(&mut f, ":1.43");
+    f.turn();
+    assert_eq!(
+        owners(&mut f),
+        [
+            (gone, ":1.42".into(), None),
+            (here, ":1.43".into(), Some(":1.43".into())),
+        ]
+    );
+    f.send(owner_changed(":1.43", ":1.43", ""));
+    f.turn();
+    assert_eq!(owners(&mut f), [(here, ":1.43".into(), None)]);
+}
+
 #[test]
 fn the_owner_is_looked_up_once_per_name() {
     let mut f = fake();

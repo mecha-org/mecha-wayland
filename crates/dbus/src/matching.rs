@@ -19,6 +19,13 @@ pub struct MatchId {
     pub(crate) n: u64,
 }
 
+/// Names one `watch_owner`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct OwnerWatch {
+    pub bus: BusId,
+    pub(crate) n: u64,
+}
+
 /// A match rule. Every key set must match; unset keys match anything.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MatchRule {
@@ -246,20 +253,21 @@ pub(crate) struct Entry {
     pub(crate) ids: Vec<u64>,
 }
 
-/// A followed well-known name.
+/// A followed name: a well-known one a rule names, or one watched.
 pub(crate) struct Owner {
     pub(crate) refs: usize,
     pub(crate) unique: Option<BusName>,
 }
 
-/// Every rule on one connection, keyed by its rule string, and the
-/// owners of the well-known names those rules name.
+/// Every rule on one connection, keyed by its rule string; the owners of
+/// the names followed; and the owner watches, by number, with their names.
 #[derive(Default)]
 pub(crate) struct Matches {
     pub(crate) next: u64,
     pub(crate) ids: HashMap<u64, String>,
     pub(crate) rules: HashMap<String, Entry>,
     pub(crate) owners: HashMap<BusName, Owner>,
+    pub(crate) watches: HashMap<u64, BusName>,
 }
 
 impl Matches {

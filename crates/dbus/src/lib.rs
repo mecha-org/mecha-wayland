@@ -31,7 +31,9 @@
 //!   (25 s by default) fails it with [`CallError::Timeout`].
 //! - Watching: [`Bus::add_match`] with a [`MatchRule`];
 //!   [`Bus::watch_properties`] for `PropertiesChanged`. A rule naming a
-//!   well-known sender follows that name's owner.
+//!   well-known sender follows that name's owner. [`Bus::watch_owner`]
+//!   follows a name's owner itself, as [`OwnerChanged`]: a service coming
+//!   and going, or a peer leaving the bus.
 //! - Serving: [`Bus::export`] an [`InterfaceSpec`]; answer each
 //!   [`IncomingCall`] with [`DBus::reply`] now or later. A call dropped
 //!   unanswered gets `NoReply`. Introspectable, Peer and Properties are
@@ -121,13 +123,13 @@ pub mod fake;
 pub use bus::{Bus, BusId, DBus, DBusModule, NameFlags};
 pub use client::{CallError, CallId, DEFAULT_TIMEOUT, MethodCall, ObjectRef};
 pub use fd::UnixFd;
-pub use matching::{MatchId, MatchRule, PropertiesChanged};
+pub use matching::{MatchId, MatchRule, OwnerWatch, PropertiesChanged};
 pub use message::{Flags, MAX_MESSAGE, Message, MessageKind};
 pub use names::{BusName, ErrorName, InterfaceName, MemberName, NameError, ObjectPath};
 pub use server::{Access, ExportError, ExportId, IncomingCall, InterfaceSpec, PropertyError};
 pub use signals::{
     BusDisconnected, MatchFailed, MethodCallReceived, MethodReply, NameAcquired, NameLost,
-    PropertySetRequested, SignalReceived,
+    OwnerChanged, PropertySetRequested, SignalReceived,
 };
 pub use signature::Signature;
 pub use types::{Basic, Body, Decode, Encode, FromBody, Type, from_bytes, to_bytes};
@@ -139,8 +141,8 @@ pub mod prelude {
         Access, Bus, BusDisconnected, BusId, BusName, CallError, CallId, DBus, DBusModule,
         ErrorName, ExportError, ExportId, IncomingCall, InterfaceName, InterfaceSpec, MatchFailed,
         MatchId, MatchRule, MemberName, Message, MessageKind, MethodCall, MethodCallReceived,
-        MethodReply, NameAcquired, NameFlags, NameLost, ObjectPath, ObjectRef, PropMap, PropMapExt,
-        PropertiesChanged, PropertyError, PropertySetRequested, SignalReceived, Signature, UnixFd,
-        Value,
+        MethodReply, NameAcquired, NameFlags, NameLost, ObjectPath, ObjectRef, OwnerChanged,
+        OwnerWatch, PropMap, PropMapExt, PropertiesChanged, PropertyError, PropertySetRequested,
+        SignalReceived, Signature, UnixFd, Value,
     };
 }

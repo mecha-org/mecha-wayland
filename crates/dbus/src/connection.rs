@@ -13,7 +13,7 @@ use ring::{Completed, IoEvent, Ring, Token};
 
 use crate::bus::BusId;
 use crate::client::{CallError, CallId, MethodCall, PROPERTIES};
-use crate::matching::{Entry, MatchId, MatchRule, Matches, Owner};
+use crate::matching::{Entry, MatchId, MatchRule, Matches, Owner, OwnerWatch};
 use crate::message::{Flags, Message, MessageKind};
 use crate::names::{BusName, ErrorName, InterfaceName, MemberName, ObjectPath};
 use crate::server::{
@@ -22,7 +22,7 @@ use crate::server::{
 };
 use crate::signals::{
     BusDisconnected, MatchFailed, MethodCallReceived, MethodReply, NameAcquired, NameLost, Out,
-    PropertySetRequested, SignalReceived, out,
+    OwnerChanged, PropertySetRequested, SignalReceived, out,
 };
 use crate::standard;
 use crate::types::Body;
@@ -50,6 +50,8 @@ pub(crate) enum Internal {
     /// `AddMatch` for an owner-following rule; failures are ignored.
     OwnerMatch,
     GetNameOwner(BusName),
+    /// `GetNameOwner` for the watch with this number: its first answer.
+    WatchOwner(u64),
 }
 
 pub(crate) struct Connection {
@@ -779,6 +781,50 @@ impl Connection {
                 }
                 Vec::new()
             }
+            Internal::WatchOwner(n) => {
+                // An error is no owner: `NameHasNoOwner`.
+                let unique = msg.body::<(BusName,)>().ok().map(|(u,)| u);
+                let Some(name) = self.matches.watches.get(&n).cloned() else {
+                    return Vec::new();
+                };
+                if let Some(owner) = self.matches.owners.get_mut(&name) {
+                    owner.unique = unique.clone();
+                }
+                vec![out(OwnerChanged {
+                    watch: OwnerWatch { bus: self.id, n },
+                    name,
+                    owner: unique,
+                })]
+            }
+        }
+    }
+
+    /// Follow who owns `name`, a well-known or a unique one: its rule first,
+    /// then `GetNameOwner`, so the answer comes after the rule is in place
+    /// and no change can fall between them. The answer and every change
+    /// after it arrive as [`OwnerChanged`].
+    pub(crate) fn watch_owner(&mut self, name: BusName) -> OwnerWatch {
+        let n = self.matches.next;
+        self.matches.next += 1;
+        self.matches.watches.insert(n, name.clone());
+        // Its own lookup answers for the name too: no second one.
+        let owner = self.matches.owners.entry(name.clone()).or_insert(Owner {
+            refs: 0,
+            unique: None,
+        });
+        owner.refs += 1;
+        if owner.refs == 1 {
+            let rule = owner_rule(&name);
+            self.daemon_call("AddMatch", &(rule.as_str(),), Internal::OwnerMatch);
+        }
+        self.daemon_call("GetNameOwner", &(name.as_str(),), Internal::WatchOwner(n));
+        OwnerWatch { bus: self.id, n }
+    }
+
+    /// No more [`OwnerChanged`] for `watch`.
+    pub(crate) fn unwatch_owner(&mut self, watch: OwnerWatch) {
+        if let Some(name) = self.matches.watches.remove(&watch.n) {
+            self.untrack_owner(name);
         }
     }
 
@@ -898,15 +944,35 @@ impl Connection {
         let bus = self.id;
         match msg.member().map(MemberName::as_str) {
             Some("NameOwnerChanged") => {
-                if let Ok((name, _, new)) = msg.body::<(String, String, String)>() {
-                    let followed = BusName::new(&name)
-                        .ok()
-                        .and_then(|n| self.matches.owners.get_mut(&n));
-                    if let Some(owner) = followed {
-                        owner.unique = BusName::new(&new).ok();
-                    }
-                }
-                Vec::new()
+                let Ok((name, _, new)) = msg.body::<(String, String, String)>() else {
+                    return Vec::new();
+                };
+                let Ok(name) = BusName::new(&name) else {
+                    return Vec::new();
+                };
+                let Some(owner) = self.matches.owners.get_mut(&name) else {
+                    return Vec::new();
+                };
+                let unique = BusName::new(&new).ok();
+                owner.unique = unique.clone();
+                let mut watches: Vec<u64> = self
+                    .matches
+                    .watches
+                    .iter()
+                    .filter(|(_, n)| **n == name)
+                    .map(|(&w, _)| w)
+                    .collect();
+                watches.sort_unstable();
+                watches
+                    .into_iter()
+                    .map(|n| {
+                        out(OwnerChanged {
+                            watch: OwnerWatch { bus, n },
+                            name: name.clone(),
+                            owner: unique.clone(),
+                        })
+                    })
+                    .collect()
             }
             Some("NameAcquired") => msg
                 .body::<(BusName,)>()

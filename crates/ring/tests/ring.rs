@@ -378,9 +378,7 @@ fn dropping_the_ring_does_not_wait_out_a_pending_timeout() {
 /// A pipe with a non-blocking read end, like an inotify fd.
 fn non_blocking_pipe() -> (std::io::PipeReader, std::io::PipeWriter) {
     let (r, w) = std::io::pipe().unwrap();
-    // SAFETY: `r` is an open fd for the whole call.
-    let set = unsafe { libc::fcntl(r.as_raw_fd(), libc::F_SETFL, libc::O_NONBLOCK) };
-    assert_eq!(set, 0);
+    rustix::fs::fcntl_setfl(&r, rustix::fs::OFlags::NONBLOCK).unwrap();
     (r, w)
 }
 

@@ -1,0 +1,13 @@
+[package]
+name = "logind"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+app.workspace = true
+dbus.workspace = true
+rustix = { workspace = true, features = ["process"] }
+
+[dev-dependencies]
+dbus = { workspace = true, features = ["fake"] }
+ring.workspace = true

@@ -10,6 +10,7 @@ animation.workspace = true
 app.workspace = true
 config.workspace = true
 dbus.workspace = true
+logind.workspace = true
 atlas = { workspace = true, features = ["svg"] }
 geometry.workspace = true
 gles.workspace = true
@@ -56,6 +57,7 @@ members = [
     "crates/text-input",
     "crates/toplevels",
     "crates/mechanix-widgets",
+    "crates/logind",
 ]
 resolver = "3"
 
@@ -82,6 +84,7 @@ theme = { path = "crates/theme" }
 text-input = { path = "crates/text-input" }
 toplevels = { path = "crates/toplevels" }
 mechanix-widgets = { path = "crates/mechanix-widgets" }
+logind = { path = "crates/logind" }
 chrono = "0.4"
 bitflags = "2"
 fontdue = "0.9"
@@ -92,6 +95,7 @@ libc = "0.2"
 libloading = "0.8"
 png = "0.18"
 resvg = { version = "0.44", default-features = false }
+rustix = "1.1"
 smallvec = "1"
 taffy = { version = "0.10.1", default-features = false, features = [
     "std",

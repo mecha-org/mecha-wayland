@@ -4,6 +4,8 @@
 
 pub use config;
 pub use dbus;
+/// Not in [`prelude`]: its signals' names are logind's, and plain.
+pub use logind;
 pub use mechanix_widgets;
 
 pub mod prelude {

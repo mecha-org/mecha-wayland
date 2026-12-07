@@ -523,6 +523,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f9f8bd3e56ce4dfc153cf470fffbfa98c7620958b312ca5c3a4b8d5181fd13c6"
 
 [[package]]
+name = "logind"
+version = "0.1.0"
+dependencies = [
+ "app",
+ "dbus",
+ "ring",
+ "rustix",
+]
+
+[[package]]
 name = "mecha-wayland"
 version = "0.1.0"
 dependencies = [
@@ -536,6 +546,7 @@ dependencies = [
  "interactivity",
  "layout",
  "libc",
+ "logind",
  "mechanix-widgets",
  "paint",
  "presentation",

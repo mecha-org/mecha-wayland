@@ -12,9 +12,11 @@ use std::process::{Child, Command, Stdio};
 use app::prelude::*;
 use config::prelude::*;
 use dbus::{BusId, DBusModule};
-use mxconfig::host::Roots;
 use mxconfig::{Change, Edit, Event, FromSettings, Namespace, Settings, Source, Value};
 use ring::prelude::*;
+
+mod common;
+use common::under;
 
 const NS: &str = "org.mechanix.test";
 const SCHEMA: &str = r#"
@@ -172,7 +174,7 @@ fn opens_writes_and_hears_another_writer_through_mxconfigd() {
 
     // The app carries a daemon-only schema.
     let app_dir = dir.path().join("app");
-    let source = Source::with_roots(Roots::under(&app_dir));
+    let source = Source::with_roots(under(&app_dir));
     let mut app = App::new();
     app.add_module(RingModule::default())
         .add_module(DBusModule::new().address(BusId::Session, &address))

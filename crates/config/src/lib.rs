@@ -44,12 +44,13 @@
 //! use config::prelude::*;
 //! use ring::prelude::*;
 //!
+//! // Through the re-export: the app needs no mxconfig dependency.
 //! mxconfig::client!("tests/demo.toml");
 //!
-//! fn on_demo(_app: &mut App, ConfigEvent(event): &ConfigEvent<Demo>) {
+//! fn on_demo(_app: &mut App, ConfigEvent(event): &ConfigEvent<DemoSettings>) {
 //!     match event {
 //!         Event::Opened(demo) => println!("greeting: {}", demo.greeting()),
-//!         Event::Changed(DemoChange::Greeting(greeting)) => {
+//!         Event::Changed(demo_settings::Change::Greeting(greeting)) => {
 //!             println!("greeting is now {greeting}");
 //!         }
 //!         Event::WriteFailed { error, .. } => eprintln!("not saved: {error}"),
@@ -62,12 +63,14 @@
 //!     }
 //! }
 //!
-//! let mut app = App::new();
-//! app.add_module(RingModule::default())
-//!     .add_module(ConfigModule::new())
-//!     .system(on_demo);
-//! app.resource_mut::<Config>().request::<Demo>();
-//! app.run();
+//! fn main() {
+//!     let mut app = App::new();
+//!     app.add_module(RingModule::default())
+//!         .add_module(ConfigModule::new())
+//!         .system(on_demo);
+//!     app.resource_mut::<Config>().request::<DemoSettings>();
+//!     app.run();
+//! }
 //! ```
 
 use std::any::TypeId;

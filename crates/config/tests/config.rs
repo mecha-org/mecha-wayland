@@ -7,11 +7,13 @@ use app::prelude::*;
 use config::prelude::*;
 use dbus::fake::FakeBus;
 use dbus::{BusName, InterfaceName, MemberName, Message, ObjectPath, PropMap, Value as DValue};
-use mxconfig::host::Roots;
 use mxconfig::{
     Change, Detach, Event, FromSettings, Namespace, Settings, Source, State, Unserved, Value,
 };
 use ring::prelude::*;
+
+mod common;
+use common::under;
 
 const NS: &str = "org.mechanix.test";
 const SCHEMA: &str = r#"
@@ -206,7 +208,7 @@ fn user_file(dir: &Path) -> std::path::PathBuf {
 
 fn local_app(dir: &Path) -> App {
     let mut app = App::new();
-    let source = Source::with_roots(Roots::under(dir));
+    let source = Source::with_roots(under(dir));
     app.add_module(RingModule::default())
         .add_module(ConfigModule::new().with_source(source));
     listen::<Test>(&mut app);
@@ -377,7 +379,7 @@ fn every_client_type_of_a_namespace_gets_its_signals() {
 fn daemon_app(dir: &Path) -> FakeBus {
     let mut f = FakeBus::new();
     f.owners.insert(BUS_NAME.into(), DAEMON.into());
-    let source = Source::with_roots(Roots::under(dir));
+    let source = Source::with_roots(under(dir));
     f.app.add_module(ConfigModule::new().with_source(source));
     listen::<Remote>(&mut f.app);
     f.turn();
@@ -535,7 +537,7 @@ fn a_new_daemon_owner_resubscribes() {
 fn a_daemon_open_without_dbus_fails_at_once() {
     let dir = tree();
     let mut app = App::new();
-    let source = Source::with_roots(Roots::under(dir.path()));
+    let source = Source::with_roots(under(dir.path()));
     app.add_module(RingModule::default())
         .add_module(ConfigModule::new().with_source(source));
     listen::<Remote>(&mut app);

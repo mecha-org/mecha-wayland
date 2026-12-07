@@ -131,13 +131,13 @@ impl Widget for Shell {
                 .clear(backdrop)
                 .layout(LayoutStyle::default().size(px(400.0), px(640.0))),
         );
-        s.on::<CloseRequested>(win, |ctx, _| ctx.signal(Stop));
+        s.on::<CloseRequested>(win, |ctx, _| ctx.signal(Stop::Success));
         s.spawn(win, DemoBuilder);
         Shell
     }
 }
 
-fn main() {
+fn main() -> std::process::ExitCode {
     let mut app = App::new();
     app.add_module(LayoutModule)
         .add_module(PaintModule)
@@ -170,5 +170,5 @@ fn main() {
 
     let root = app.root();
     app.spawn(root, ShellBuilder { root });
-    app.run();
+    app.run()
 }

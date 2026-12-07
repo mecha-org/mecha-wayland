@@ -29,7 +29,7 @@ fn write_late_once(app: &mut App, _: &PostTick) {
 
 fn heard_late(app: &mut App, _: &OnChanged<Late>) {
     *HEARD_AFTER.lock().unwrap() = Some(app.resource::<Started>().0.elapsed());
-    app.signal(Stop);
+    app.signal(Stop::Success);
 }
 
 #[test]
@@ -47,7 +47,7 @@ fn a_write_after_its_drain_is_heard_without_waiting_for_another_wake() {
         let _ = app
             .resource_mut::<Ring>()
             .timeout(Duration::from_millis(500));
-        app.run();
+        let _ = app.run();
         let _ = done.send(());
     });
     stopped

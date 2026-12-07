@@ -54,6 +54,7 @@
 use std::collections::{HashMap, HashSet};
 use std::io;
 use std::os::fd::{AsRawFd, BorrowedFd, OwnedFd, RawFd};
+use std::process::ExitCode;
 use std::time::Duration;
 
 use app::prelude::*;
@@ -96,10 +97,24 @@ impl Signal for IoEvent {}
 pub struct BeforeWait;
 impl Signal for BeforeWait {}
 
-/// End the loop after this turn.
-#[derive(Debug, Clone, Copy)]
-pub struct Stop;
+/// End the loop after this turn, and how: [`App::run`] returns it as the
+/// process's exit code. A failure stands over a success raised in the
+/// same turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Stop {
+    Success,
+    Failure,
+}
 impl Signal for Stop {}
+
+impl From<Stop> for ExitCode {
+    fn from(stop: Stop) -> Self {
+        match stop {
+            Stop::Success => ExitCode::SUCCESS,
+            Stop::Failure => ExitCode::FAILURE,
+        }
+    }
+}
 
 /// What an op gives back when it is finished.
 #[derive(Debug)]
@@ -124,7 +139,7 @@ pub struct Ring {
     /// Ops in flight that nobody owns any more, the abandoned ones and the
     /// cancels sent for them: finished here as they complete, unsignalled.
     abandoned: HashSet<u64>,
-    stopped: bool,
+    stopped: Option<Stop>,
 }
 impl Resource for Ring {}
 
@@ -141,7 +156,7 @@ impl Ring {
             next: 1,
             done: Vec::new(),
             abandoned: HashSet::new(),
-            stopped: false,
+            stopped: None,
         }
     }
 
@@ -250,6 +265,12 @@ impl Ring {
     /// Whether a [`Stop`] signal has been seen; the runner ends the loop
     /// at the next check.
     pub fn is_stopped(&self) -> bool {
+        self.stopped.is_some()
+    }
+
+    /// How the loop is to end, once a [`Stop`] was seen: a failure, if any
+    /// said so.
+    pub fn stopped(&self) -> Option<Stop> {
         self.stopped
     }
 
@@ -397,8 +418,9 @@ impl Ring {
     }
 }
 
-fn on_stop(app: &mut App, _: &Stop) {
-    app.resource_mut::<Ring>().stopped = true;
+fn on_stop(app: &mut App, stop: &Stop) {
+    let mut ring = app.resource_mut::<Ring>();
+    ring.stopped = ring.stopped.max(Some(*stop));
 }
 
 /// Tick, turn, and stop when told. The runner every presentation module
@@ -407,16 +429,17 @@ fn on_stop(app: &mut App, _: &Stop) {
 /// its flushes gets the next tick at once, with whatever I/O is ready.
 /// Stops after a turn or after a tick that raised [`Stop`] — a tick-time
 /// stop must not fall into the turn's block, which waits for a completion
-/// that an app on its way out may never get.
-fn run(mut app: App) {
+/// that an app on its way out may never get. Returns the stop's exit
+/// code.
+fn run(mut app: App) -> ExitCode {
     loop {
         app.tick();
-        if app.resource::<Ring>().is_stopped() {
-            return;
+        if let Some(stop) = app.resource::<Ring>().stopped() {
+            return stop.into();
         }
         Ring::turn(&mut app);
-        if app.resource::<Ring>().is_stopped() {
-            return;
+        if let Some(stop) = app.resource::<Ring>().stopped() {
+            return stop.into();
         }
     }
 }

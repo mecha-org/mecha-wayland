@@ -112,13 +112,13 @@ impl Widget for Shell {
                 .title("themed counter")
                 .layout(LayoutStyle::default().center().size(px(300.0), px(200.0))),
         );
-        s.on::<CloseRequested>(win, |ctx, _| ctx.signal(Stop));
+        s.on::<CloseRequested>(win, |ctx, _| ctx.signal(Stop::Success));
         s.spawn(win, counter(b.reset_icon));
         Shell
     }
 }
 
-fn main() {
+fn main() -> std::process::ExitCode {
     let mut app = App::new();
     app.add_module(LayoutModule)
         .add_module(PaintModule)
@@ -158,5 +158,5 @@ fn main() {
 
     let root = app.root();
     app.spawn(root, ShellBuilder { root, reset_icon });
-    app.run();
+    app.run()
 }

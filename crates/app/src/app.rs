@@ -1,4 +1,5 @@
 use std::collections::VecDeque;
+use std::process::ExitCode;
 
 use crate::component::{Component, Components};
 use crate::context::Context;
@@ -48,7 +49,7 @@ pub struct App {
     pending: Vec<fn(&App) -> bool>,
     /// Set by a module that owns the loop. `None` means the default
     /// runner, which ticks forever.
-    runner: Option<fn(App)>,
+    runner: Option<fn(App) -> ExitCode>,
 }
 
 impl Default for App {
@@ -642,21 +643,22 @@ impl App {
     }
 
     /// The function [`App::run`] hands the app to. Set by the module that
-    /// owns the loop, typically one that blocks on a compositor.
+    /// owns the loop, typically one that blocks on a compositor. It returns
+    /// how the app ended, for the process to exit with.
     ///
     /// # Panics
     ///
     /// If a runner is already set: two modules both think they own the
     /// loop.
-    pub fn set_runner(&mut self, runner: fn(App)) -> &mut Self {
+    pub fn set_runner(&mut self, runner: fn(App) -> ExitCode) -> &mut Self {
         assert!(self.runner.is_none(), "runner already set");
         self.runner = Some(runner);
         self
     }
 
-    /// Hand the app to the runner. Returns when the runner does; the
-    /// default runner never does.
-    pub fn run(self) {
+    /// Hand the app to the runner. Returns when the runner does, with how
+    /// the app ended (`main` returns it); the default runner never does.
+    pub fn run(self) -> ExitCode {
         let runner = self.runner.unwrap_or(default_runner);
         runner(self)
     }
@@ -684,7 +686,7 @@ impl App {
 /// The runner when no module set one: tick forever. A busy loop, right
 /// for a headless app until a presentation module sets a runner that
 /// blocks.
-fn default_runner(mut app: App) {
+fn default_runner(mut app: App) -> ExitCode {
     loop {
         app.tick();
     }

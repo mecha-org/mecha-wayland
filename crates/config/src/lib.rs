@@ -63,13 +63,13 @@
 //!     }
 //! }
 //!
-//! fn main() {
+//! fn main() -> std::process::ExitCode {
 //!     let mut app = App::new();
 //!     app.add_module(RingModule::default())
 //!         .add_module(ConfigModule::new())
 //!         .system(on_demo);
 //!     app.resource_mut::<Config>().request::<DemoSettings>();
-//!     app.run();
+//!     app.run()
 //! }
 //! ```
 

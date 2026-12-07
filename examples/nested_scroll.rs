@@ -76,7 +76,7 @@ impl Widget for Shell {
                 .layout(LayoutStyle::default().column().size(auto(), auto())),
             (role,),
         );
-        s.on::<CloseRequested>(win, |ctx, _| ctx.signal(Stop));
+        s.on::<CloseRequested>(win, |ctx, _| ctx.signal(Stop::Success));
 
         let font = b.font;
         let page = s
@@ -137,7 +137,7 @@ impl Widget for Shell {
     }
 }
 
-fn main() {
+fn main() -> std::process::ExitCode {
     let mut app = App::new();
     app.add_module(LayoutModule)
         .add_module(PaintModule)
@@ -169,5 +169,5 @@ fn main() {
 
     let root = app.root();
     app.spawn(root, ShellBuilder { root, font });
-    app.run();
+    app.run()
 }

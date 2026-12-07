@@ -1,6 +1,7 @@
 use std::io::{Read, Write};
 use std::os::fd::{AsFd, AsRawFd, OwnedFd};
 use std::os::unix::net::UnixStream;
+use std::process::ExitCode;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -294,23 +295,33 @@ fn a_turn_with_work_left_still_delivers_ready_io() {
     app.resource_mut::<Ring>().finish(token);
 }
 
-fn stop_on_first_wait(app: &mut App, _: &BeforeWait) {
-    app.signal(Stop);
+fn fail_on_first_wait(app: &mut App, _: &BeforeWait) {
+    app.signal(Stop::Failure);
 }
 
 #[test]
-fn stop_ends_the_runner_after_the_turn() {
+fn stop_ends_the_runner_after_the_turn_with_its_exit_code() {
     let (a, _b) = UnixStream::pair().unwrap();
     let mut app = App::new();
     app.add_module(RingModule::default())
-        .system(stop_on_first_wait);
+        .system(fail_on_first_wait);
     app.resource_mut::<Ring>()
         .sendmsg(a.as_fd(), b"x".to_vec(), vec![]);
-    app.run();
+    assert_eq!(app.run(), ExitCode::FAILURE);
 }
 
 fn stop_on_tick(app: &mut App, _: &Tick) {
-    app.signal(Stop);
+    app.signal(Stop::Success);
+}
+
+#[test]
+fn a_failure_stands_over_a_success() {
+    let mut app = App::new();
+    app.add_module(RingModule::default());
+    app.signal(Stop::Failure);
+    app.signal(Stop::Success);
+    app.flush();
+    assert_eq!(app.resource::<Ring>().stopped(), Some(Stop::Failure));
 }
 
 #[test]
@@ -323,7 +334,7 @@ fn stop_raised_by_a_tick_ends_the_runner_without_waiting() {
     std::thread::spawn(move || {
         let mut app = App::new();
         app.add_module(RingModule::default()).system(stop_on_tick);
-        app.run();
+        assert_eq!(app.run(), ExitCode::SUCCESS);
         let _ = done.send(());
     });
     waited

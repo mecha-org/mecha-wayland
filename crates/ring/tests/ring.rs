@@ -1,6 +1,7 @@
 use std::io::{Read, Write};
 use std::os::fd::{AsFd, AsRawFd, OwnedFd};
 use std::os::unix::net::UnixStream;
+use std::process::ExitCode;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -114,6 +115,50 @@ fn finish_is_once_and_only_for_own_tokens() {
     assert!(ring.finish(sent).is_some());
     assert!(ring.finish(sent).is_none());
     assert!(ring.finish(ring::Token::from_raw(999)).is_none());
+}
+
+#[test]
+fn an_abandoned_timeout_never_completes_to_its_owner() {
+    let mut ring = Ring::new(8);
+    let abandoned = ring.timeout(Duration::from_secs(10));
+    ring.abandon(abandoned);
+    // The cancel completes at once; this later timeout is the one waited on.
+    let later = ring.timeout(Duration::from_millis(20));
+    let mut seen = Vec::new();
+    while !seen.contains(&later) {
+        seen.extend(ring.wait().into_iter().map(|e| e.token));
+    }
+    assert_eq!(seen, vec![later], "neither the timeout nor its cancel");
+    assert!(ring.finish(abandoned).is_none(), "the ring finished it");
+    assert!(ring.finish(later).is_some());
+}
+
+#[test]
+fn a_boottime_timeout_completes_like_a_monotonic_one() {
+    let mut ring = Ring::new(8);
+    let start = std::time::Instant::now();
+    let t = ring.timeout_boottime(Duration::from_millis(20));
+    let done = loop {
+        if let Some(e) = ring.wait().into_iter().find(|e| e.token == t) {
+            break e;
+        }
+    };
+    assert!(start.elapsed() >= Duration::from_millis(20));
+    assert_eq!(done.result, -libc::ETIME);
+    assert!(ring.finish(t).is_some());
+}
+
+#[test]
+fn abandoning_a_completed_op_finishes_it() {
+    let (a, _b) = UnixStream::pair().unwrap();
+    let mut ring = Ring::new(8);
+    let sent = ring.sendmsg(a.as_fd(), b"x".to_vec(), vec![]);
+    wait_for(&mut ring, &[sent]);
+    ring.abandon(sent);
+    assert!(ring.finish(sent).is_none());
+    // Twice, or for a token never issued: nothing.
+    ring.abandon(sent);
+    ring.abandon(ring::Token::from_raw(999));
 }
 
 #[test]
@@ -250,23 +295,33 @@ fn a_turn_with_work_left_still_delivers_ready_io() {
     app.resource_mut::<Ring>().finish(token);
 }
 
-fn stop_on_first_wait(app: &mut App, _: &BeforeWait) {
-    app.signal(Stop);
+fn fail_on_first_wait(app: &mut App, _: &BeforeWait) {
+    app.signal(Stop::Failure);
 }
 
 #[test]
-fn stop_ends_the_runner_after_the_turn() {
+fn stop_ends_the_runner_after_the_turn_with_its_exit_code() {
     let (a, _b) = UnixStream::pair().unwrap();
     let mut app = App::new();
     app.add_module(RingModule::default())
-        .system(stop_on_first_wait);
+        .system(fail_on_first_wait);
     app.resource_mut::<Ring>()
         .sendmsg(a.as_fd(), b"x".to_vec(), vec![]);
-    app.run();
+    assert_eq!(app.run(), ExitCode::FAILURE);
 }
 
 fn stop_on_tick(app: &mut App, _: &Tick) {
-    app.signal(Stop);
+    app.signal(Stop::Success);
+}
+
+#[test]
+fn a_failure_stands_over_a_success() {
+    let mut app = App::new();
+    app.add_module(RingModule::default());
+    app.signal(Stop::Failure);
+    app.signal(Stop::Success);
+    app.flush();
+    assert_eq!(app.resource::<Ring>().stopped(), Some(Stop::Failure));
 }
 
 #[test]
@@ -279,7 +334,7 @@ fn stop_raised_by_a_tick_ends_the_runner_without_waiting() {
     std::thread::spawn(move || {
         let mut app = App::new();
         app.add_module(RingModule::default()).system(stop_on_tick);
-        app.run();
+        assert_eq!(app.run(), ExitCode::SUCCESS);
         let _ = done.send(());
     });
     waited
@@ -323,9 +378,7 @@ fn dropping_the_ring_does_not_wait_out_a_pending_timeout() {
 /// A pipe with a non-blocking read end, like an inotify fd.
 fn non_blocking_pipe() -> (std::io::PipeReader, std::io::PipeWriter) {
     let (r, w) = std::io::pipe().unwrap();
-    // SAFETY: `r` is an open fd for the whole call.
-    let set = unsafe { libc::fcntl(r.as_raw_fd(), libc::F_SETFL, libc::O_NONBLOCK) };
-    assert_eq!(set, 0);
+    rustix::fs::fcntl_setfl(&r, rustix::fs::OFlags::NONBLOCK).unwrap();
     (r, w)
 }
 

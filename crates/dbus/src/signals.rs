@@ -6,7 +6,7 @@ use smallvec::SmallVec;
 
 use crate::bus::BusId;
 use crate::client::{CallError, CallId};
-use crate::matching::MatchId;
+use crate::matching::{MatchId, OwnerWatch};
 use crate::message::Message;
 use crate::names::BusName;
 use crate::server::{ExportId, IncomingCall};
@@ -60,6 +60,17 @@ pub struct NameLost {
     pub name: BusName,
 }
 impl Signal for NameLost {}
+
+/// Who owns a name watched with `Bus::watch_owner`: first as the daemon
+/// answers, then at every change. `None` is no one; for a unique name,
+/// its connection is gone for good.
+#[derive(Debug, Clone)]
+pub struct OwnerChanged {
+    pub watch: OwnerWatch,
+    pub name: BusName,
+    pub owner: Option<BusName>,
+}
+impl Signal for OwnerChanged {}
 
 /// The daemon refused the rule behind `id`. The local filter stays, so
 /// signals the daemon sends anyway still match.

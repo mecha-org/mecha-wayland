@@ -10,9 +10,11 @@
 //!   `locked` arrived. Asked before then, the unlock waits for the answer
 //!   (destroying the lock is a protocol error once `locked` was sent, and
 //!   it may be in flight): `locked` is answered with `unlock_and_destroy`
-//!   at once, `finished` with `destroy`. Neither is reported. Despawn the
-//!   lock windows after the unlock: a lock surface destroyed while locked
-//!   leaves its output a solid colour.
+//!   at once, `finished` with `destroy`. Neither is reported. A lock asked
+//!   for meanwhile withdraws the waiting unlock instead: the lock stands, so
+//!   a lock wanted again (for sleep) is never refused for one on its way
+//!   out. Despawn the lock windows after the unlock: a lock surface
+//!   destroyed while locked leaves its output a solid colour.
 //! - `finished` without an unlock asked for means the compositor will not
 //!   lock, or no longer does, for this client: [`SessionLockFinished`].
 //!   The lock is destroyed; despawn the lock windows.
@@ -73,19 +75,26 @@ impl SessionLock {
     }
 
     /// Ask the compositor to lock the session, then spawn a
-    /// [`Role::Lock`](crate::Role::Lock) window per output. False, and
-    /// nothing sent, without the manager or with a lock already held or
-    /// asked for (an unlock still waiting for the compositor's answer
-    /// counts).
+    /// [`Role::Lock`](crate::Role::Lock) window per output. Asked while an
+    /// unlock waits for the compositor's answer, it withdraws that unlock:
+    /// the lock asked for before stands, and is reported as any other.
+    /// False, and nothing sent, without the manager or with a lock already
+    /// held or asked for.
     pub fn lock(&mut self, wl: &mut Wayland) -> bool {
-        let (Some(manager), State::Unlocked) = (self.manager, &self.state) else {
-            return false;
-        };
-        self.state = State::Locking {
-            lock: manager.lock(wl),
-            unlock: false,
-        };
-        true
+        match (&mut self.state, self.manager) {
+            (State::Locking { unlock, .. }, _) if *unlock => {
+                *unlock = false;
+                true
+            }
+            (State::Unlocked, Some(manager)) => {
+                self.state = State::Locking {
+                    lock: manager.lock(wl),
+                    unlock: false,
+                };
+                true
+            }
+            _ => false,
+        }
     }
 
     /// End the lock. Despawn the lock windows after it. Nothing to end

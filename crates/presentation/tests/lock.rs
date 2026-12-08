@@ -272,15 +272,27 @@ fn an_unlock_before_locked_waits_for_it_then_unlocks_unreported() {
         "no destroy: locked may be in flight"
     );
     assert_eq!(state(&f), LockState::Locking);
-    {
-        let (mut session, mut wl) = f.app.query::<(ResMut<SessionLock>, ResMut<Wayland>)>();
-        assert!(!session.lock(&mut wl), "still waiting for the answer");
-    }
     f.send(LOCK, ev::LOCKED, |_| {});
     f.turn();
     assert_eq!(shape(&mut f), vec![(LOCK, op::UNLOCK_AND_DESTROY)]);
     assert!(log(&mut f).is_empty());
     assert_eq!(state(&f), LockState::Unlocked);
+}
+
+#[test]
+fn a_lock_asked_while_an_unlock_waits_withdraws_the_unlock() {
+    let Some((_gpu, mut f)) = fake() else { return };
+    lock(&mut f);
+    f.requests();
+    unlock(&mut f);
+    lock(&mut f);
+    assert!(shape(&mut f).is_empty(), "the lock asked for before stands");
+    assert_eq!(state(&f), LockState::Locking);
+    f.send(LOCK, ev::LOCKED, |_| {});
+    f.turn();
+    assert!(shape(&mut f).is_empty(), "no unlock");
+    assert_eq!(log(&mut f), vec!["locked".to_string()]);
+    assert_eq!(state(&f), LockState::Locked);
 }
 
 #[test]

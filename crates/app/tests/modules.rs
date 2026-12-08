@@ -2,6 +2,7 @@
 //! a module sets, and `OnChanged<C>` end to end.
 
 use std::cell::RefCell;
+use std::process::ExitCode;
 
 use app::prelude::*;
 
@@ -69,9 +70,10 @@ impl Module for HalfModule {
 struct OneTickRunner;
 impl Module for OneTickRunner {
     fn install(self, app: &mut App) {
-        fn one_tick(mut app: App) {
+        fn one_tick(mut app: App) -> ExitCode {
             app.tick();
             log("runner done");
+            ExitCode::FAILURE
         }
         fn on_tick(_: &mut App, _: &Tick) {
             log("tick");
@@ -156,11 +158,11 @@ fn adding_a_module_twice_is_not_deduped() {
 // ── runner ──────────────────────────────────────────────────────────────
 
 #[test]
-fn a_module_sets_the_runner_and_run_returns_when_it_does() {
+fn a_module_sets_the_runner_and_run_returns_its_exit_code() {
     let mut app = App::new();
     app.add_module(OneTickRunner);
     take_log();
-    app.run();
+    assert_eq!(app.run(), ExitCode::FAILURE);
     assert_eq!(take_log(), ["tick", "runner done"]);
 }
 
@@ -170,7 +172,7 @@ fn two_modules_setting_the_runner_is_a_configuration_error() {
     struct LoopOwner;
     impl Module for LoopOwner {
         fn install(self, app: &mut App) {
-            app.set_runner(|_| {});
+            app.set_runner(|_| ExitCode::SUCCESS);
         }
     }
     let mut app = App::new();

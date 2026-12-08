@@ -191,6 +191,7 @@ dependencies = [
  "app",
  "dbus",
  "ring",
+ "rustix",
  "smallvec",
 ]
 
@@ -524,6 +525,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f9f8bd3e56ce4dfc153cf470fffbfa98c7620958b312ca5c3a4b8d5181fd13c6"
 
 [[package]]
+name = "logind"
+version = "0.1.0"
+dependencies = [
+ "app",
+ "dbus",
+ "ring",
+ "rustix",
+]
+
+[[package]]
 name = "mecha-wayland"
 version = "0.1.0"
 dependencies = [
@@ -537,6 +548,7 @@ dependencies = [
  "interactivity",
  "layout",
  "libc",
+ "logind",
  "mechanix-widgets",
  "paint",
  "presentation",
@@ -609,7 +621,7 @@ dependencies = [
 [[package]]
 name = "mxconfig"
 version = "0.1.0"
-source = "git+https://github.com/mecha-org/mxconfig?rev=d20b7409f7a27c5d44ded5f5e4a3ee7c4b928eb3#d20b7409f7a27c5d44ded5f5e4a3ee7c4b928eb3"
+source = "git+https://github.com/mecha-org/mxconfig?rev=f6c7ee161380ff00879f849765bb6c2acd293bf0#f6c7ee161380ff00879f849765bb6c2acd293bf0"
 dependencies = [
  "inotify",
  "mxconfig-macros",
@@ -624,7 +636,7 @@ dependencies = [
 [[package]]
 name = "mxconfig-codegen"
 version = "0.1.0"
-source = "git+https://github.com/mecha-org/mxconfig?rev=d20b7409f7a27c5d44ded5f5e4a3ee7c4b928eb3#d20b7409f7a27c5d44ded5f5e4a3ee7c4b928eb3"
+source = "git+https://github.com/mecha-org/mxconfig?rev=f6c7ee161380ff00879f849765bb6c2acd293bf0#f6c7ee161380ff00879f849765bb6c2acd293bf0"
 dependencies = [
  "anyhow",
  "heck",
@@ -634,7 +646,7 @@ dependencies = [
 [[package]]
 name = "mxconfig-macros"
 version = "0.1.0"
-source = "git+https://github.com/mecha-org/mxconfig?rev=d20b7409f7a27c5d44ded5f5e4a3ee7c4b928eb3#d20b7409f7a27c5d44ded5f5e4a3ee7c4b928eb3"
+source = "git+https://github.com/mecha-org/mxconfig?rev=f6c7ee161380ff00879f849765bb6c2acd293bf0#f6c7ee161380ff00879f849765bb6c2acd293bf0"
 dependencies = [
  "mxconfig-codegen",
  "mxconfig-schema",
@@ -643,7 +655,7 @@ dependencies = [
 [[package]]
 name = "mxconfig-schema"
 version = "0.1.0"
-source = "git+https://github.com/mecha-org/mxconfig?rev=d20b7409f7a27c5d44ded5f5e4a3ee7c4b928eb3#d20b7409f7a27c5d44ded5f5e4a3ee7c4b928eb3"
+source = "git+https://github.com/mecha-org/mxconfig?rev=f6c7ee161380ff00879f849765bb6c2acd293bf0#f6c7ee161380ff00879f849765bb6c2acd293bf0"
 dependencies = [
  "serde",
  "thiserror",
@@ -830,6 +842,7 @@ dependencies = [
  "app",
  "io-uring",
  "libc",
+ "rustix",
 ]
 
 [[package]]

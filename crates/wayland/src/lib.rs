@@ -65,6 +65,7 @@ pub mod fake;
 
 pub mod display;
 pub mod generated;
+pub mod output_power;
 pub mod outputs;
 pub mod wire;
 
@@ -624,6 +625,9 @@ pub mod prelude {
         WlCallback, WlCallbackEvent, WlDisplay, WlDisplayEvent, WlRegistry, WlRegistryEvent,
     };
     pub use crate::generated::*;
+    pub use crate::output_power::{
+        OutputPower, OutputPowerChanged, OutputPowerModule, set_output_power,
+    };
     pub use crate::outputs::{OutputAdded, OutputRemoved, Outputs, OutputsModule};
     pub use crate::{Global, Globals, Interface, ObjectId, Wayland, WaylandModule};
 }

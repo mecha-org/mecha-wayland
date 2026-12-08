@@ -11,7 +11,7 @@ use crate::address;
 use crate::auth;
 use crate::client::{CallId, MethodCall, ObjectRef};
 use crate::connection::{Connection, DAEMON, DAEMON_PATH, READ_CAPACITY};
-use crate::matching::{MatchId, MatchRule};
+use crate::matching::{MatchId, MatchRule, OwnerWatch};
 use crate::message::Message;
 use crate::names::{BusName, ErrorName, InterfaceName, MemberName, ObjectPath};
 use crate::server::{ExportError, ExportId, IncomingCall, InterfaceSpec, PropertyError};
@@ -246,6 +246,22 @@ impl<'a> Bus<'a> {
         }
     }
 
+    /// Follow who owns `name`: a service's well-known name, to see it come
+    /// and go, or a peer's unique name, to see it leave. The owner arrives
+    /// as `OwnerChanged`, first as the daemon answers (a peer already gone
+    /// answers `None`), then at every change. The rule is in place before
+    /// the daemon answers, so no change falls in between.
+    pub fn watch_owner(&mut self, name: impl Into<BusName>) -> OwnerWatch {
+        self.conn.watch_owner(name.into())
+    }
+
+    /// No more `OwnerChanged` for `watch`.
+    pub fn unwatch_owner(&mut self, watch: OwnerWatch) {
+        if watch.bus == self.conn.id {
+            self.conn.unwatch_owner(watch);
+        }
+    }
+
     /// `PropertiesChanged` for one interface of one object.
     pub fn watch_properties(
         &mut self,
@@ -342,7 +358,7 @@ impl Module for DBusModule {
             .system(on_before_wait)
             .system(on_io)
             .pending_check(|app| app.resource::<DBus>().has_work());
-        let uid = auth::effective_uid().expect("dbus: read the effective uid");
+        let uid = auth::effective_uid();
         let mut conns: Vec<Connection> = Vec::new();
         for (id, source) in self.buses {
             assert!(

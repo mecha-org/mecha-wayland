@@ -9,7 +9,9 @@
 //!   The ring owns the op's buffers until [`Ring::finish`] gives them
 //!   back as a [`Completed`]; the submitter keeps the fd open until then.
 //! - Every completion is one [`IoEvent`] signal. The module that owns
-//!   the token finishes it; every other module ignores it.
+//!   the token finishes it; every other module ignores it. An op its owner
+//!   no longer wants (a timeout made moot) is [`Ring::abandon`]ed: the
+//!   ring finishes it, and its owner forgets the token.
 //! - [`Ring::turn`] is one pass: [`BeforeWait`] (the last chance to
 //!   submit), then block for at least one completion, or, while work is
 //!   left ([`App::has_pending_work`]), take only the completions already
@@ -49,9 +51,10 @@
 //! assert_eq!(done.buf, b"hi");
 //! ```
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io;
 use std::os::fd::{AsRawFd, BorrowedFd, OwnedFd, RawFd};
+use std::process::ExitCode;
 use std::time::Duration;
 
 use app::prelude::*;
@@ -94,10 +97,24 @@ impl Signal for IoEvent {}
 pub struct BeforeWait;
 impl Signal for BeforeWait {}
 
-/// End the loop after this turn.
-#[derive(Debug, Clone, Copy)]
-pub struct Stop;
+/// End the loop after this turn, and how: [`App::run`] returns it as the
+/// process's exit code. A failure stands over a success raised in the
+/// same turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Stop {
+    Success,
+    Failure,
+}
 impl Signal for Stop {}
+
+impl From<Stop> for ExitCode {
+    fn from(stop: Stop) -> Self {
+        match stop {
+            Stop::Success => ExitCode::SUCCESS,
+            Stop::Failure => ExitCode::FAILURE,
+        }
+    }
+}
 
 /// What an op gives back when it is finished.
 #[derive(Debug)]
@@ -119,7 +136,10 @@ pub struct Ring {
     ops: HashMap<u64, Box<Op>>,
     next: u64,
     done: Vec<IoEvent>,
-    stopped: bool,
+    /// Ops in flight that nobody owns any more, the abandoned ones and the
+    /// cancels sent for them: finished here as they complete, unsignalled.
+    abandoned: HashSet<u64>,
+    stopped: Option<Stop>,
 }
 impl Resource for Ring {}
 
@@ -135,7 +155,8 @@ impl Ring {
             ops: HashMap::new(),
             next: 1,
             done: Vec::new(),
-            stopped: false,
+            abandoned: HashSet::new(),
+            stopped: None,
         }
     }
 
@@ -161,7 +182,16 @@ impl Ring {
     /// any other op; its `Completed` is empty. Dropping the ring cancels
     /// it.
     pub fn timeout(&mut self, after: Duration) -> Token {
-        self.submit_raw(-1, Op::timeout(after))
+        self.submit_raw(-1, Op::timeout(after, false))
+    }
+
+    /// [`Ring::timeout`], counting time the system spends asleep: on
+    /// `CLOCK_BOOTTIME`, where `timeout` is on `CLOCK_MONOTONIC`, which
+    /// stands still in suspend. For a wait that is about wall time passing,
+    /// such as a lockout: due while asleep, it completes as the system
+    /// wakes.
+    pub fn timeout_boottime(&mut self, after: Duration) -> Token {
+        self.submit_raw(-1, Op::timeout(after, true))
     }
 
     /// Watch `fd` once for readiness matching the `poll(2)` mask `events`.
@@ -175,8 +205,33 @@ impl Ring {
         self.submit(fd, Op::poll(events))
     }
 
+    /// Ask the kernel to cancel `target`. Both complete as any op does:
+    /// the target, usually with `-ECANCELED`, and the cancel itself, under
+    /// the token returned; the caller finishes both. For an owner that
+    /// must see the target out (it holds what the op uses), not one that
+    /// just stops caring: that is [`Ring::abandon`].
     pub fn cancel(&mut self, target: Token) -> Token {
         self.submit_raw(-1, Op::cancel(target.0))
+    }
+
+    /// Give `token`'s op up: the ring finishes it, and its owner forgets
+    /// the token. One still in flight is cancelled, and neither its
+    /// completion nor the cancel's is signalled; its buffers and fds are
+    /// dropped once the kernel is done with them. One completed already is
+    /// finished now: an [`IoEvent`] for it still on its way finds no owner.
+    /// A token finished or unknown does nothing.
+    pub fn abandon(&mut self, token: Token) {
+        match self.ops.get(&token.0).map(|op| op.result.is_some()) {
+            None => {}
+            Some(true) => {
+                self.ops.remove(&token.0);
+            }
+            Some(false) => {
+                self.abandoned.insert(token.0);
+                let cancel = self.submit_raw(-1, Op::cancel(token.0));
+                self.abandoned.insert(cancel.0);
+            }
+        }
     }
 
     /// An op on `fd`, into the kernel now, while `fd` is the submitter's:
@@ -210,6 +265,12 @@ impl Ring {
     /// Whether a [`Stop`] signal has been seen; the runner ends the loop
     /// at the next check.
     pub fn is_stopped(&self) -> bool {
+        self.stopped.is_some()
+    }
+
+    /// How the loop is to end, once a [`Stop`] was seen: a failure, if any
+    /// said so.
+    pub fn stopped(&self) -> Option<Stop> {
         self.stopped
     }
 
@@ -256,6 +317,10 @@ impl Ring {
         for cqe in self.uring.completion() {
             let token = cqe.user_data();
             let result = cqe.result();
+            if self.abandoned.remove(&token) {
+                self.ops.remove(&token);
+                continue;
+            }
             if let Some(op) = self.ops.get_mut(&token) {
                 op.result = Some(result);
             }
@@ -353,8 +418,9 @@ impl Ring {
     }
 }
 
-fn on_stop(app: &mut App, _: &Stop) {
-    app.resource_mut::<Ring>().stopped = true;
+fn on_stop(app: &mut App, stop: &Stop) {
+    let mut ring = app.resource_mut::<Ring>();
+    ring.stopped = ring.stopped.max(Some(*stop));
 }
 
 /// Tick, turn, and stop when told. The runner every presentation module
@@ -363,16 +429,17 @@ fn on_stop(app: &mut App, _: &Stop) {
 /// its flushes gets the next tick at once, with whatever I/O is ready.
 /// Stops after a turn or after a tick that raised [`Stop`] — a tick-time
 /// stop must not fall into the turn's block, which waits for a completion
-/// that an app on its way out may never get.
-fn run(mut app: App) {
+/// that an app on its way out may never get. Returns the stop's exit
+/// code.
+fn run(mut app: App) -> ExitCode {
     loop {
         app.tick();
-        if app.resource::<Ring>().is_stopped() {
-            return;
+        if let Some(stop) = app.resource::<Ring>().stopped() {
+            return stop.into();
         }
         Ring::turn(&mut app);
-        if app.resource::<Ring>().is_stopped() {
-            return;
+        if let Some(stop) = app.resource::<Ring>().stopped() {
+            return stop.into();
         }
     }
 }

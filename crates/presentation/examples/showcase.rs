@@ -46,7 +46,7 @@ impl Widget for Shell {
                 .clear(Color::rgb(0.12, 0.12, 0.14))
                 .layout(LayoutStyle::default().column().size(px(480.0), px(320.0))),
         );
-        s.on::<CloseRequested>(win, |ctx, _| ctx.signal(Stop));
+        s.on::<CloseRequested>(win, |ctx, _| ctx.signal(Stop::Success));
 
         // An opaque panel.
         let panel = s.spawn_with(
@@ -99,7 +99,7 @@ impl Widget for Shell {
     }
 }
 
-fn main() {
+fn main() -> std::process::ExitCode {
     let mut app = App::new();
     app.add_module(LayoutModule)
         .add_module(PaintModule)
@@ -122,5 +122,5 @@ fn main() {
         });
     let root = app.root();
     app.spawn(root, ShellBuilder { root });
-    app.run();
+    app.run()
 }

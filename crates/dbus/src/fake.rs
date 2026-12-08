@@ -50,6 +50,9 @@ pub struct FakeBus {
     /// Well-known name to unique owner, for `GetNameOwner` and for the
     /// sender of replies to calls addressed to the well-known name.
     pub owners: HashMap<String, String>,
+    /// Unique names whose connections have left: `GetNameOwner` finds no
+    /// owner. Every other unique name owns itself.
+    pub gone: Vec<String>,
     /// Answer `AddMatch` with `org.freedesktop.DBus.Error.MatchRuleInvalid`.
     pub reject_add_match: bool,
     /// Answer calls to `org.freedesktop.DBus` automatically.
@@ -86,6 +89,7 @@ impl FakeBus {
             daemon_calls: Vec::new(),
             next_serial: 1,
             owners: HashMap::new(),
+            gone: Vec::new(),
             reject_add_match: false,
             auto_daemon: true,
         };
@@ -368,7 +372,9 @@ impl FakeBus {
                 }
                 "GetNameOwner" => {
                     let (name,): (String,) = call.body().expect("fake: GetNameOwner(s)");
-                    match self.owners.get(&name).cloned() {
+                    let unique =
+                        (name.starts_with(':') && !self.gone.contains(&name)).then(|| name.clone());
+                    match self.owners.get(&name).cloned().or(unique) {
                         Some(owner) => {
                             self.reply(&call, &(owner,));
                         }

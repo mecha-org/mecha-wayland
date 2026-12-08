@@ -79,18 +79,25 @@
     <event name="pressed">
       <description summary="a grabbed accelerator is pressed">
         Sent on a press, and again for each repeat while the key is held.
+
+        The time is CLOCK_MONOTONIC in milliseconds, wrapping at 2^32: for
+        a press, when the input device reported it, however late the
+        compositor delivers it; for a repeat, when the compositor sent it.
+        A client can compare it with its own reading of CLOCK_MONOTONIC,
+        say to tell a press from before the system resumed.
       </description>
       <arg name="action_id" type="uint" summary="the grab's id"/>
-      <arg name="time" type="uint" summary="timestamp, in milliseconds"/>
+      <arg name="time" type="uint" summary="CLOCK_MONOTONIC, in milliseconds"/>
     </event>
 
     <event name="released">
       <description summary="a grabbed accelerator is released">
         Sent when the held key is released, or another grabbed key is
-        pressed before it is.
+        pressed before it is. The time is as for pressed: when the input
+        device reported it.
       </description>
       <arg name="action_id" type="uint" summary="the grab's id"/>
-      <arg name="time" type="uint" summary="timestamp, in milliseconds"/>
+      <arg name="time" type="uint" summary="CLOCK_MONOTONIC, in milliseconds"/>
     </event>
   </interface>
 </protocol>

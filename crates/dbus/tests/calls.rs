@@ -307,7 +307,7 @@ fn a_call_failed_before_sending_is_answered_in_the_next_tick() {
 
 fn stop_on_fds_unsupported(app: &mut App, e: &MethodReply) {
     if matches!(e.result, Err(CallError::FdsUnsupported)) {
-        app.signal(Stop);
+        app.signal(Stop::Success);
     }
 }
 
@@ -325,7 +325,7 @@ fn a_stop_on_a_call_failed_before_sending_ends_the_run() {
             .session()
             .send(MethodCall::new(NM, NM_PATH, NM, "TakeFd").body(&(UnixFd::new(r.into()),)));
         let app = std::mem::replace(&mut f.app, App::new());
-        app.run();
+        let _ = app.run();
         let _ = done.send(());
     });
     waited

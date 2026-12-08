@@ -49,15 +49,9 @@ fn read_line(stream: &mut UnixStream) -> io::Result<String> {
     }
 }
 
-/// The effective uid, from `/proc/self/status` (no unsafe `geteuid`).
-pub(crate) fn effective_uid() -> io::Result<u32> {
-    let status = std::fs::read_to_string("/proc/self/status")?;
-    status
-        .lines()
-        .find_map(|l| l.strip_prefix("Uid:"))
-        .and_then(|rest| rest.split_whitespace().nth(1))
-        .and_then(|uid| uid.parse().ok())
-        .ok_or_else(|| io::Error::other("no Uid line in /proc/self/status"))
+/// The effective uid: who the bus is to know us as.
+pub(crate) fn effective_uid() -> u32 {
+    rustix::process::geteuid().as_raw()
 }
 
 #[cfg(test)]
@@ -116,10 +110,5 @@ mod tests {
         assert!(authenticate(&mut c, 1000).is_err());
         drop(c);
         h.join().unwrap();
-    }
-
-    #[test]
-    fn the_uid_is_readable() {
-        assert!(effective_uid().is_ok());
     }
 }

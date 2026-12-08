@@ -6,6 +6,7 @@ edition = "2024"
 [dependencies]
 app.workspace = true
 ring.workspace = true
+rustix = { workspace = true, features = ["process"] }
 smallvec.workspace = true
 
 [features]

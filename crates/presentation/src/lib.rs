@@ -133,7 +133,7 @@ pub mod prelude {
     pub use crate::{
         Anchor, BUFFERS, DEFAULT_SIZE, KeyboardInteractivity, Layer, LayerRole, LockState,
         PresentationModule, Role, SessionLock, SessionLockFinished, SessionLocked, ShellRole,
-        ShowingHome, Surfaces,
+        ShowingHome, Surfaces, set_window_hidden,
     };
 }
 
@@ -379,6 +379,17 @@ enum Rescale {
 /// to `AnimatedPaint` on, is signalled before this one's.
 struct Drained;
 impl Event for Drained {}
+
+/// Hide or show a layer window, keeping its surface: [`Surfaces::set_hidden`]
+/// for a caller holding the [`App`]. No-op without presentation and
+/// Wayland installed, as in tests.
+pub fn set_window_hidden(app: &mut App, window: NodeId, hidden: bool) {
+    if !app.has_resource::<Surfaces>() || !app.has_resource::<Wayland>() {
+        return;
+    }
+    let (mut surfaces, mut wl) = app.query::<(ResMut<Surfaces>, ResMut<Wayland>)>();
+    surfaces.set_hidden(window, hidden, &mut wl);
+}
 
 impl Surfaces {
     pub fn surface_of(&self, window: NodeId) -> Option<WlSurface> {

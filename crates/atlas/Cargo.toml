@@ -12,6 +12,7 @@ fontdue.workspace = true
 geometry.workspace = true
 png.workspace = true
 resvg = { workspace = true, optional = true }
+ttf-parser.workspace = true
 
 [dev-dependencies]
 paint.workspace = true

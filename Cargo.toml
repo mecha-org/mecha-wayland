@@ -98,6 +98,7 @@ taffy = { version = "0.10.1", default-features = false, features = [
     "flexbox",
     "block_layout",
 ] }
+ttf-parser = { version = "0.25", default-features = false, features = ["std"] }
 xkbcommon = "0.9"
 zeroize = "1.8"
 

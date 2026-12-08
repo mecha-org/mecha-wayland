@@ -45,6 +45,8 @@ pub struct Line {
     pub ascent: f32,
     pub descent: f32,
     pub gap: f32,
+    /// Baseline to the top of a flat capital such as `H`, positive above.
+    pub cap: f32,
 }
 
 impl Line {
@@ -60,6 +62,8 @@ const NONE: u32 = u32::MAX;
 /// One loaded font and its glyph index vectors.
 pub(crate) struct Font {
     inner: fontdue::Font,
+    /// Cap height per pixel of size.
+    cap: f32,
     /// Per pixel size asked for: glyph id to record index, `NONE` if not
     /// yet rasterized. As long as the font's glyph count.
     sizes: Vec<(u16, Vec<u32>)>,
@@ -78,8 +82,10 @@ impl Font {
     fn new(bytes: Cow<'static, [u8]>) -> Result<Font, Error> {
         let inner = fontdue::Font::from_bytes(bytes.as_ref(), fontdue::FontSettings::default())
             .map_err(Error::Font)?;
+        let cap = cap_per_px(&inner, bytes.as_ref());
         Ok(Font {
             inner,
+            cap,
             sizes: Vec::new(),
         })
     }
@@ -97,6 +103,28 @@ impl Font {
         };
         &mut self.sizes[i].1[glyph as usize]
     }
+}
+
+/// The cap height per pixel of size: the OS/2 table's `sCapHeight` over
+/// units per em; failing that, the top of `H`'s ink; failing that, the
+/// ascent, so a trim to it never cuts more than the line's top slack.
+fn cap_per_px(font: &fontdue::Font, bytes: &[u8]) -> f32 {
+    const PX: f32 = 1000.0;
+    let os2 = ttf_parser::Face::parse(bytes, 0).ok().and_then(|face| {
+        let cap = face.capital_height().filter(|&c| c > 0)?;
+        Some(f32::from(cap) / f32::from(face.units_per_em()))
+    });
+    let ink = || {
+        font.has_glyph('H').then(|| {
+            let b = font.metrics('H', PX).bounds;
+            (b.ymin + b.height) / PX
+        })
+    };
+    let ascent = || font.horizontal_line_metrics(PX).map(|m| m.ascent / PX);
+    os2.or_else(ink)
+        .filter(|&c| c > 0.0)
+        .or_else(ascent)
+        .unwrap_or(0.0)
 }
 
 impl Atlas {
@@ -139,19 +167,20 @@ impl Atlas {
     /// Line metrics at `px`. A font with no horizontal metrics reports
     /// zeros.
     pub fn line(&self, font: FontId, px: u16) -> Line {
-        match self.fonts[font.0 as usize]
-            .inner
-            .horizontal_line_metrics(px as f32)
-        {
+        let font = &self.fonts[font.0 as usize];
+        let cap = font.cap * px as f32;
+        match font.inner.horizontal_line_metrics(px as f32) {
             Some(m) => Line {
                 ascent: m.ascent,
                 descent: m.descent,
                 gap: m.line_gap,
+                cap,
             },
             None => Line {
                 ascent: 0.0,
                 descent: 0.0,
                 gap: 0.0,
+                cap,
             },
         }
     }
@@ -337,6 +366,7 @@ mod tests {
         assert!(l.ascent > 0.0);
         assert!(l.descent < 0.0);
         assert!(l.gap >= 0.0);
+        assert!(0.0 < l.cap && l.cap < l.ascent, "caps sit below the ascent");
         assert_eq!(atlas.pages().count(), 0, "neither packs anything");
     }
 

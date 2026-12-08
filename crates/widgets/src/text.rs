@@ -14,11 +14,19 @@ const ELLIPSIS: &str = "\u{2026}";
 
 const ELLIPSIS_FALLBACK: &str = "...";
 
+/// How much of the line box a `Text`'s first and last lines keep above and
+/// below the ink.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum VerticalTrim {
+    /// The full line box: ascent above the first baseline, descent and gap
+    /// below the last.
     #[default]
     Normal,
+    /// The box's top is the first line's cap height and its bottom the
+    /// last line's baseline, so it hugs capitals: one line is `cap` tall.
+    /// Descenders and accents draw outside it. Lines between keep the full
+    /// line height.
     CapHeight,
 }
 
@@ -229,6 +237,7 @@ impl Widget for Text {
                     b.props.px,
                     &b.props.string,
                     b.props.color,
+                    b.props.vertical_trim,
                 );
                 set_opaque(&mut sprites, b.props.opaque);
                 let m = text_measure(&atlas, &b.props, size);
@@ -410,7 +419,7 @@ fn break_lines(placed: &[Placed], text: &str, width: f32) -> Vec<Range<usize>> {
     lines
 }
 
-fn wrap_measure(placed: Vec<Placed>, text: String, line_h: f32) -> Measure {
+fn wrap_measure(placed: Vec<Placed>, text: String, block: Block) -> Measure {
     Measure::with(move |c| {
         let width = match (c.known_width, c.available_width) {
             (Some(w), _) | (None, Available::Definite(w)) => w,
@@ -424,7 +433,7 @@ fn wrap_measure(placed: Vec<Placed>, text: String, line_h: f32) -> Measure {
             .fold(0.0, f32::max);
         Size::new(
             c.known_width.unwrap_or(widest.ceil()),
-            lines.len() as f32 * line_h,
+            block.height(lines.len()),
         )
     })
 }
@@ -433,8 +442,8 @@ fn text_measure(atlas: &Atlas, props: &TextProps, natural: Size) -> Measure {
     match props.wrap {
         TextWrap::Word => {
             let (placed, _) = layout(atlas, props.font, props.px, &props.string);
-            let line_h = line_height(atlas, props.font, props.px);
-            wrap_measure(placed, props.string.clone(), line_h)
+            let block = Block::new(atlas, props.font, props.px, props.vertical_trim);
+            wrap_measure(placed, props.string.clone(), block)
         }
         TextWrap::NoWrap | TextWrap::BreakAll => {
             line_measure(atlas, props.font, props.px, natural, props.overflow)
@@ -442,10 +451,39 @@ fn text_measure(atlas: &Atlas, props: &TextProps, natural: Size) -> Measure {
     }
 }
 
-/// A line's natural height in `font` at `px`: `ascent - descent + gap`.
-fn line_height(atlas: &Atlas, font: FontId, px: u16) -> f32 {
-    let line = atlas.line(font, px);
-    line.ascent - line.descent + line.gap
+/// The vertical metrics of a block of lines under a `VerticalTrim`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Block {
+    /// Baseline to baseline.
+    line_h: f32,
+    /// The box's top to the first baseline.
+    baseline: f32,
+    /// The last baseline to the box's bottom.
+    below: f32,
+}
+
+impl Block {
+    fn new(atlas: &Atlas, font: FontId, px: u16, trim: VerticalTrim) -> Block {
+        let line = atlas.line(font, px);
+        let line_h = line.ascent - line.descent + line.gap;
+        match trim {
+            VerticalTrim::Normal => Block {
+                line_h,
+                baseline: line.ascent,
+                below: line_h - line.ascent,
+            },
+            VerticalTrim::CapHeight => Block {
+                line_h,
+                baseline: line.cap,
+                below: 0.0,
+            },
+        }
+    }
+
+    /// The height of `lines` lines, at least one.
+    fn height(&self, lines: usize) -> f32 {
+        lines.saturating_sub(1) as f32 * self.line_h + self.baseline + self.below
+    }
 }
 
 /// A line's `Measure`. Under `Ellipsis`, its width is rounded up and it
@@ -474,19 +512,21 @@ fn line_measure(
 }
 
 /// One line of `text` in `font` at `px`, tinted `color`: a sprite per
-/// glyph with ink, placed by `layout`, baselined by the font's ascent,
-/// and the line's natural size (`pen` wide, `ascent - descent + gap`
-/// tall). Sprites are logical size; their x is snapped to the device
-/// grid so a glyph rasterized at its device size lands on whole pixels.
+/// glyph with ink, placed by `layout`, baselined per `trim`, and the
+/// line's natural size (`pen` wide, one line of `Block::height` tall:
+/// `ascent - descent + gap` untrimmed). Sprites are logical size; their
+/// x is snapped to the device grid so a glyph rasterized at its device
+/// size lands on whole pixels.
 fn shape(
     atlas: &mut Atlas,
     font: FontId,
     px: u16,
     text: &str,
     color: Color,
+    trim: VerticalTrim,
 ) -> (Vec<MonochromeSprite>, Size) {
-    let line = atlas.line(font, px);
-    let baseline = line.ascent;
+    let block = Block::new(atlas, font, px, trim);
+    let baseline = block.baseline;
     let s = atlas.scale();
     let snap = |v: f32| (v * s).round() / s;
     let (placed, width) = layout(atlas, font, px, text);
@@ -503,8 +543,7 @@ fn shape(
         }
     }
 
-    let height = line_height(atlas, font, px);
-    (sprites, Size::new(width, height))
+    (sprites, Size::new(width, block.height(1)))
 }
 
 fn shape_lines(
@@ -514,23 +553,24 @@ fn shape_lines(
     text: &str,
     width: f32,
     color: Color,
+    trim: VerticalTrim,
 ) -> (Vec<MonochromeSprite>, Size) {
     let (placed, _) = layout(atlas, font, px, text);
     let lines = break_lines(&placed, text, width);
-    let line_h = line_height(atlas, font, px);
+    let block = Block::new(atlas, font, px, trim);
 
     let mut sprites = Vec::new();
     let mut widest: f32 = 0.0;
     for (i, range) in lines.iter().enumerate() {
-        let (line, size) = shape(atlas, font, px, &text[range.clone()], color);
-        let y = i as f32 * line_h;
+        let (line, size) = shape(atlas, font, px, &text[range.clone()], color, trim);
+        let y = i as f32 * block.line_h;
         sprites.extend(line.into_iter().map(|mut sprite| {
             sprite.offset.y += y;
             sprite
         }));
         widest = widest.max(size.width);
     }
-    (sprites, Size::new(widest, lines.len() as f32 * line_h))
+    (sprites, Size::new(widest, block.height(lines.len())))
 }
 
 /// Applies [`TextProps::opaque`] to shaped glyphs.
@@ -611,12 +651,12 @@ impl TextContext for Context<'_, Text> {
         self.me().props.letter_spacing = Some(spacing);
     }
 
-    // Placeholder
     fn set_vertical_trim(&mut self, trim: VerticalTrim) {
         if self.me().vertical_trim == trim {
             return;
         }
         self.me().props.vertical_trim = trim;
+        reshape_text(self);
     }
 
     // Placeholder
@@ -692,11 +732,19 @@ fn paint_line(ctx: &mut Context<'_, Text>, width: Option<f32>) -> Size {
             &string,
             width,
             props.color,
+            props.vertical_trim,
         )
     } else {
         let mut atlas = ctx.resource_mut::<Atlas>();
         let shown = modify(&atlas, &props, &string, width);
-        let (sprites, drawn) = shape(&mut atlas, props.font, props.px, &shown.text, props.color);
+        let (sprites, drawn) = shape(
+            &mut atlas,
+            props.font,
+            props.px,
+            &shown.text,
+            props.color,
+            props.vertical_trim,
+        );
         let natural = match &shown.fit {
             Some(f) if f.marker => {
                 Size::new(measure(&atlas, props.font, props.px, &string), drawn.height)
@@ -761,6 +809,12 @@ mod tests {
 
     const INTER: &[u8] = include_bytes!("../../atlas/tests/fixtures/Inter-Regular.ttf");
 
+    /// A line's natural height in `font` at `px`: `ascent - descent + gap`.
+    fn line_height(atlas: &Atlas, font: FontId, px: u16) -> f32 {
+        let line = atlas.line(font, px);
+        line.ascent - line.descent + line.gap
+    }
+
     fn inter() -> (Atlas, FontId) {
         let mut atlas = Atlas::new();
         let font = atlas.add_font(INTER).unwrap();
@@ -770,7 +824,14 @@ mod tests {
     #[test]
     fn shape_places_one_sprite_per_glyph_with_ink() {
         let (mut atlas, font) = inter();
-        let (sprites, size) = shape(&mut atlas, font, 14, "ab", Color::WHITE);
+        let (sprites, size) = shape(
+            &mut atlas,
+            font,
+            14,
+            "ab",
+            Color::WHITE,
+            VerticalTrim::Normal,
+        );
         assert_eq!(sprites.len(), 2);
         assert!(size.width > 0.0);
         assert!(size.height > 0.0);
@@ -780,8 +841,22 @@ mod tests {
     #[test]
     fn shape_skips_a_space_but_still_advances_the_pen() {
         let (mut atlas, font) = inter();
-        let (with_space, wide) = shape(&mut atlas, font, 14, "a b", Color::WHITE);
-        let (without_space, narrow) = shape(&mut atlas, font, 14, "ab", Color::WHITE);
+        let (with_space, wide) = shape(
+            &mut atlas,
+            font,
+            14,
+            "a b",
+            Color::WHITE,
+            VerticalTrim::Normal,
+        );
+        let (without_space, narrow) = shape(
+            &mut atlas,
+            font,
+            14,
+            "ab",
+            Color::WHITE,
+            VerticalTrim::Normal,
+        );
         assert_eq!(with_space.len(), 2, "the space has no ink");
         assert_eq!(without_space.len(), 2);
         assert!(
@@ -793,7 +868,7 @@ mod tests {
     #[test]
     fn shape_of_empty_text_is_a_zero_width_run_at_the_line_height() {
         let (mut atlas, font) = inter();
-        let (sprites, size) = shape(&mut atlas, font, 14, "", Color::WHITE);
+        let (sprites, size) = shape(&mut atlas, font, 14, "", Color::WHITE, VerticalTrim::Normal);
         assert!(sprites.is_empty());
         assert_eq!(size.width, 0.0);
         assert!(
@@ -810,8 +885,22 @@ mod tests {
             atlas.lookup(&[font], '\u{4e2d}').is_none(),
             "test assumes Inter-Regular has no glyph for U+4E2D"
         );
-        let (with_missing, wider) = shape(&mut atlas, font, 14, "a\u{4e2d}b", Color::WHITE);
-        let (_, narrower) = shape(&mut atlas, font, 14, "ab", Color::WHITE);
+        let (with_missing, wider) = shape(
+            &mut atlas,
+            font,
+            14,
+            "a\u{4e2d}b",
+            Color::WHITE,
+            VerticalTrim::Normal,
+        );
+        let (_, narrower) = shape(
+            &mut atlas,
+            font,
+            14,
+            "ab",
+            Color::WHITE,
+            VerticalTrim::Normal,
+        );
         assert_eq!(
             with_missing.len(),
             2,
@@ -856,7 +945,14 @@ mod tests {
         let (mut atlas, font) = inter();
         let text = "AV To Yay 0123";
         let m = measure(&atlas, font, 14, text);
-        let (_, size) = shape(&mut atlas, font, 14, text, Color::WHITE);
+        let (_, size) = shape(
+            &mut atlas,
+            font,
+            14,
+            text,
+            Color::WHITE,
+            VerticalTrim::Normal,
+        );
         assert_eq!(m, size.width);
     }
 
@@ -864,7 +960,14 @@ mod tests {
     fn hit_boundaries_match_drawn_edges() {
         let (mut atlas, font) = inter();
         let text = "Hello";
-        let (sprites, _) = shape(&mut atlas, font, 14, text, Color::WHITE);
+        let (sprites, _) = shape(
+            &mut atlas,
+            font,
+            14,
+            text,
+            Color::WHITE,
+            VerticalTrim::Normal,
+        );
         let (placed, _) = layout(&atlas, font, 14, text);
         assert_eq!(sprites.len(), placed.len());
         for (i, ch) in text.char_indices() {
@@ -895,7 +998,14 @@ mod tests {
     fn glyph_sprites_are_logical_size_at_scale_two() {
         let (mut atlas, font) = inter();
         atlas.set_scale(2.0);
-        let (sprites, _) = shape(&mut atlas, font, 14, "H", Color::WHITE);
+        let (sprites, _) = shape(
+            &mut atlas,
+            font,
+            14,
+            "H",
+            Color::WHITE,
+            VerticalTrim::Normal,
+        );
         let (f, id) = atlas.lookup(&[font], 'H').unwrap();
         let g = atlas.glyph(f, id, 14);
         assert_eq!(sprites[0].size, g.size);
@@ -1145,5 +1255,79 @@ mod tests {
             .measure(offered(Some(width), Available::MaxContent));
         assert_eq!(size.width, width);
         assert_eq!(size.height, 2.0 * line_height(&atlas, font, 14));
+    }
+
+    fn trimmed(atlas: &Atlas, font: FontId, text: &str) -> Measure {
+        let props = TextProps {
+            px: 14,
+            wrap: TextWrap::Word,
+            vertical_trim: VerticalTrim::CapHeight,
+            ..TextProps::new(font, text)
+        };
+        text_measure(atlas, &props, Size::new(0.0, 0.0))
+    }
+
+    #[test]
+    fn cap_height_trim_makes_one_line_cap_height_tall() {
+        let (mut atlas, font) = inter();
+        let cap = atlas.line(font, 14).cap;
+        let (_, normal) = shape(
+            &mut atlas,
+            font,
+            14,
+            "H",
+            Color::WHITE,
+            VerticalTrim::Normal,
+        );
+        let (_, trimmed) = shape(
+            &mut atlas,
+            font,
+            14,
+            "H",
+            Color::WHITE,
+            VerticalTrim::CapHeight,
+        );
+        assert_eq!(trimmed.width, normal.width);
+        assert_eq!(trimmed.height, cap);
+        assert!(trimmed.height < normal.height);
+    }
+
+    #[test]
+    fn cap_height_trim_puts_the_cap_top_at_the_box_top() {
+        let (mut atlas, font) = inter();
+        let (sprites, size) = shape(
+            &mut atlas,
+            font,
+            14,
+            "H",
+            Color::WHITE,
+            VerticalTrim::CapHeight,
+        );
+        let h = &sprites[0];
+        assert!(
+            h.offset.y.abs() <= 1.0,
+            "H's ink starts at the top: {}",
+            h.offset.y
+        );
+        let bottom = h.offset.y + h.size.height;
+        assert!(
+            (bottom - size.height).abs() <= 1.0,
+            "and sits on the bottom: {bottom} vs {}",
+            size.height
+        );
+    }
+
+    #[test]
+    fn cap_height_trim_keeps_the_pitch_between_wrapped_lines() {
+        let (atlas, font) = inter();
+        let line_h = line_height(&atlas, font, 14);
+        let cap = atlas.line(font, 14).cap;
+        let m = trimmed(&atlas, font, "aaa bbb ccc");
+        let one = measure(&atlas, font, 14, "aaa bbb ccc") + 0.5;
+        let three = measure(&atlas, font, 14, "aaa b") + 0.5;
+        let size = m.measure(offered(None, Available::Definite(one)));
+        assert_eq!(size.height, cap);
+        let size = m.measure(offered(None, Available::Definite(three)));
+        assert_eq!(size.height, 2.0 * line_h + cap);
     }
 }

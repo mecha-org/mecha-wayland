@@ -51,8 +51,9 @@
       10. top-layer surfaces
       11. other toplevels, then the bottom and background layers
 
-      The one exception is osk: while a prompt surface has keyboard focus, osk
-      stacks above prompts instead, so the prompt can be typed into. Several
+      The one exception is osk: while a surface whose role stacks above osk
+      has keyboard focus, osk stacks directly above that role instead, still
+      below every role above it, so the surface can be typed into. Several
       surfaces with one role stack among themselves newest first.
 
       The compositor may offer this interface to privileged clients only. It
@@ -94,8 +95,9 @@
       <entry name="osk" value="2" summary="on-screen keyboard">
         <description summary="on-screen keyboard">
           An on-screen keyboard. It stacks above views and below panels,
-          except while a prompt surface has keyboard focus: then it stacks
-          above prompts, so the prompt can be typed into.
+          except while a surface whose role stacks above it has keyboard
+          focus: then it stacks directly above that role, so the surface can
+          be typed into, and stays below the roles above that one.
         </description>
       </entry>
       <entry name="osd" value="3" summary="on-screen display">
@@ -143,8 +145,9 @@
       <entry name="panel" value="7" summary="shell panel over apps and the keyboard">
         <description summary="shell panel over apps and the keyboard">
           A shell surface that slides over whatever is shown, such as quick
-          settings or a notification shade. It stacks above the keyboard,
-          views and every toplevel, and below OSDs, bars, edge regions and
+          settings or a notification shade. It stacks above the keyboard
+          (unless a panel has keyboard focus: see osk), views and every
+          toplevel, and below OSDs, bars, edge regions and
           prompts, so the status bar stays in view over it. Input reaches it
           as layer shell defines.
         </description>

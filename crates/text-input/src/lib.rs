@@ -73,25 +73,28 @@
 //! use widgets::prelude::*;
 //! use window::prelude::*;
 //!
-//! let mut app = App::new();
-//! app.add_module(LayoutModule)
-//!     .add_module(PaintModule)
-//!     .add_module(WindowModule)
-//!     .add_module(InteractivityModule);
-//! app.add_module(RingModule::default())
-//!     .add_module(WaylandModule::new().bind::<WlSeat>())
-//!     .add_module(TextInputModule);
-//! app.insert_resource(Atlas::new());
-//! let font = app
-//!     .resource_mut::<Atlas>()
-//!     .add_font(include_bytes!("../../atlas/tests/fixtures/Inter-Regular.ttf"))
-//!     .unwrap();
-//! let root = app.root();
-//! let win = app.spawn(root, window());
-//! app.spawn(win, input(font));
-//! // A press on the input focuses it, the compositor raises the OSK,
-//! // and every key press lands in the widget.
-//! app.run();
+//! fn main() -> std::process::ExitCode {
+//!     let mut app = App::new();
+//!     app.add_module(LayoutModule)
+//!         .add_module(PaintModule)
+//!         .add_module(WindowModule)
+//!         .add_module(InteractivityModule);
+//!     app.add_module(RingModule::default())
+//!         .add_module(WaylandModule::new().bind::<WlSeat>())
+//!         .add_module(TextInputModule);
+//!     app.insert_resource(Atlas::new());
+//!     let font = app
+//!         .resource_mut::<Atlas>()
+//!         .add_font(include_bytes!("../../atlas/tests/fixtures/Inter-Regular.ttf"))
+//!         .unwrap();
+//!     let root = app.root();
+//!     let win = app.spawn(root, window());
+//!     app.spawn(win, input(font));
+//!     // A press on the input focuses it, the compositor raises the OSK,
+//!     // and every key press lands in the widget. Until the run ends, how
+//!     // it ended is the exit code.
+//!     app.run()
+//! }
 //! ```
 
 use app::prelude::*;

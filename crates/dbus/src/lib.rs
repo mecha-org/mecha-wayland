@@ -75,29 +75,35 @@
 //! struct Pending(Option<CallId>);
 //! impl Resource for Pending {}
 //!
+//! /// Print the state, and end the run: a failure if the call failed.
 //! fn on_reply(app: &mut App, e: &MethodReply) {
 //!     if app.resource::<Pending>().0 != Some(e.call) {
 //!         return;
 //!     }
-//!     if let Ok(msg) = &e.result {
-//!         if let Ok((state,)) = msg.body::<(Value,)>() {
+//!     let state = e.result.as_ref().ok().and_then(|m| m.body::<(Value,)>().ok());
+//!     match state {
+//!         Some((state,)) => {
 //!             println!("NetworkManager state: {state:?}");
+//!             app.signal(Stop::Success);
 //!         }
+//!         None => app.signal(Stop::Failure),
 //!     }
 //! }
 //!
-//! let mut app = App::new();
-//! app.add_module(RingModule::default())
-//!     .add_module(DBusModule::new().system())
-//!     .init_resource::<Pending>()
-//!     .system(on_reply);
-//! let call = app
-//!     .resource_mut::<DBus>()
-//!     .system()
-//!     .object("org.freedesktop.NetworkManager", "/org/freedesktop/NetworkManager")
-//!     .get_property("org.freedesktop.NetworkManager", "State");
-//! app.resource_mut::<Pending>().0 = Some(call);
-//! app.run();
+//! fn main() -> std::process::ExitCode {
+//!     let mut app = App::new();
+//!     app.add_module(RingModule::default())
+//!         .add_module(DBusModule::new().system())
+//!         .init_resource::<Pending>()
+//!         .system(on_reply);
+//!     let call = app
+//!         .resource_mut::<DBus>()
+//!         .system()
+//!         .object("org.freedesktop.NetworkManager", "/org/freedesktop/NetworkManager")
+//!         .get_property("org.freedesktop.NetworkManager", "State");
+//!     app.resource_mut::<Pending>().0 = Some(call);
+//!     app.run()
+//! }
 //! ```
 
 mod address;

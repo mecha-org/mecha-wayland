@@ -17,7 +17,7 @@ use crate::events::{
     Clicked, Enter, Exit, KeyPress, KeyRelease, KeyRepeat, Press, PressCancelled, PressMoved,
     Release,
 };
-use crate::hit_test::hit_test;
+use crate::hit_test::{BlockInput, hit_test};
 use crate::keyboard::{Focusable, KeyState, KeyboardFocus, KeyboardInput};
 
 /// `presentation` is trusted to know which surface an input came from; a
@@ -42,6 +42,7 @@ impl Module for InteractivityModule {
     fn install(self, app: &mut App) {
         app.init_resource::<Contacts>()
             .init_resource::<KeyboardFocus>()
+            .register_component::<BlockInput>()
             .register_component::<GrabPresses>()
             .register_component::<Focusable>()
             .system(on_moved)

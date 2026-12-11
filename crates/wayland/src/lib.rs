@@ -35,20 +35,24 @@
 //! use ring::prelude::*;
 //! use wayland::prelude::*;
 //!
+//! /// Print the scale the compositor prefers, and end the run.
 //! fn on_surface(app: &mut App, e: &WlSurfaceEvent) {
 //!     if let WlSurfaceEvent::PreferredBufferScale { surface, factor } = e {
 //!         println!("{surface:?} prefers scale {factor}");
+//!         app.signal(Stop::Success);
 //!     }
 //! }
 //!
-//! let mut app = App::new();
-//! app.add_module(RingModule::default())
-//!     .add_module(WaylandModule::new().bind::<WlCompositor>())
-//!     .system(on_surface);
-//! let compositor = *app.resource::<WlCompositor>();
-//! let surface = compositor.create_surface(&mut app.resource_mut::<Wayland>());
-//! surface.commit(&mut app.resource_mut::<Wayland>());
-//! app.run();
+//! fn main() -> std::process::ExitCode {
+//!     let mut app = App::new();
+//!     app.add_module(RingModule::default())
+//!         .add_module(WaylandModule::new().bind::<WlCompositor>())
+//!         .system(on_surface);
+//!     let compositor = *app.resource::<WlCompositor>();
+//!     let surface = compositor.create_surface(&mut app.resource_mut::<Wayland>());
+//!     surface.commit(&mut app.resource_mut::<Wayland>());
+//!     app.run()
+//! }
 //! ```
 
 use std::collections::{HashMap, VecDeque};

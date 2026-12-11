@@ -2,7 +2,7 @@
 //! `Focusable` node blurs the field, a press on nothing focusable doesn't.
 
 use app::prelude::*;
-use atlas::Atlas;
+use atlas::{Atlas, FontId};
 use geometry::{Insets, Point};
 use interactivity::prelude::*;
 use layout::prelude::*;
@@ -17,6 +17,7 @@ struct Ui {
     f: Fake,
     win: NodeId,
     field: NodeId,
+    font: FontId,
 }
 
 fn at(x: f32, y: f32, w: f32, h: f32) -> LayoutStyle {
@@ -77,7 +78,7 @@ fn ui_with(purpose: ContentPurpose, version: u32) -> Ui {
     f.app
         .spawn(win, div().style(at(100.0, 100.0, 100.0, 100.0)));
     f.app.tick();
-    Ui { f, win, field }
+    Ui { f, win, field, font }
 }
 
 fn press(ui: &mut Ui, x: f32, y: f32) {
@@ -221,4 +222,56 @@ fn a_press_on_nothing_focusable_keeps_the_field() {
     press(&mut ui, 50.0, 20.0);
     press(&mut ui, 150.0, 150.0);
     assert_eq!(text_focus(&ui), Some(ui.field));
+}
+
+#[test]
+fn programmatic_focus_move_blurs_the_previous_field() {
+    #[derive(Default)]
+    struct Seen(Vec<(NodeId, bool)>);
+    impl Resource for Seen {}
+
+    let mut ui = ui();
+    ui.f.app.init_resource::<Seen>();
+    ui.f.app.system(|app: &mut App, e: &Emitted<InputFocus>| {
+        if let Some(&target) = e.targets.first() {
+            app.resource_mut::<Seen>().0.push((target, e.event.focused));
+        }
+    });
+    let second = ui
+        .f
+        .app
+        .spawn(
+            ui.win,
+            input(ui.font).style(LayoutStyle::default().size(px(180.0), px(40.0))),
+        )
+        .id();
+    ui.f.app.tick();
+    let _id = enter(&mut ui);
+    press(&mut ui, 50.0, 20.0);
+    ui.f.app.resource_mut::<Seen>().0.clear();
+
+    // Emit InputFocus directly on the second field, bypassing press hit-testing.
+    ui.f.app.emit(InputFocus { focused: true }, second);
+    ui.f.app.tick();
+    assert_eq!(text_focus(&ui), Some(second));
+    assert_eq!(
+        ui.f.app.resource::<Seen>().0,
+        vec![(second, true), (ui.field, false)],
+        "previous field must receive InputFocus(false) when focus moves directly to another field"
+    );
+}
+
+#[test]
+fn a_done_after_leave_does_not_edit_the_field() {
+    let mut ui = ui();
+    let id = enter(&mut ui);
+    press(&mut ui, 50.0, 20.0);
+    assert_eq!(text_focus(&ui), Some(ui.field));
+
+    // Leave (1), then a commit (3) and its done (5) for the old surface.
+    ui.f.send(id, 1, |w| w.object(ObjectId(100)));
+    ui.f.send(id, 3, |w| w.string("x"));
+    ui.f.send(id, 5, |w| w.uint(1));
+    ui.f.turn();
+    assert_eq!(ui.f.app.widget::<Input>(ui.field).unwrap().text(), "");
 }

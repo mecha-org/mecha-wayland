@@ -1,17 +1,30 @@
 //! The hit test: every node under a window whose `ComputedLayout` contains a
 //! position, in dispatch order.
 
-use app::{App, NodeId};
+use app::{App, Component, NodeId};
 use geometry::{Point, Rect};
 use layout::{ComputedLayout, Viewport};
 
 use crate::contacts::HitSet;
 
+/// When `true` on a node whose hit rect contains the contact, nodes painted
+/// behind it (earlier siblings and their subtrees) are excluded from the hit
+/// set. Its own descendants and ancestors still receive hits as usual.
+///
+/// Use on in-window modal overlays (scrims, sheets, popups) so taps and focus
+/// presses cannot leak through to controls underneath.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct BlockInput(pub bool);
+impl Component for BlockInput {}
+
 /// Every node under `window` (`window` included) whose `ComputedLayout.rect`
-/// contains `position`. A preorder walk collects the matches ancestor
-/// first, then the list is reversed: deepest/frontmost first, `window`
-/// last. That lines up with `render`'s rule that a later preorder index
-/// paints nearer, without this crate ever reading `render`'s `Scene`.
+/// contains `position`, in frontmost-first dispatch order.
+///
+/// A preorder walk collects matches in paint order (back to front), then
+/// reverses the list so it lines up with `render`'s rule that a later
+/// preorder index paints nearer. Any matching node with [`BlockInput`]`(true)`
+/// discards earlier matches other than its own matching ancestors, stopping
+/// hits (and `Focusable` presses) from passing through to siblings behind it.
 ///
 /// The walk carries, per node, the shift and clip its ancestors'
 /// `Viewport`s impose: the node's rect is moved by `-shift` before the
@@ -23,37 +36,66 @@ use crate::contacts::HitSet;
 /// separate filter is needed for it.
 pub(crate) fn hit_test(app: &App, window: NodeId, position: Point) -> HitSet {
     let mut matches = HitSet::new();
-    let mut stack = vec![(window, Point::default(), None::<Rect>)];
-    while let Some((id, shift, clip)) = stack.pop() {
-        let layout = app
-            .component::<ComputedLayout>(id)
-            .copied()
-            .unwrap_or_default();
-        let rect = Rect {
-            origin: layout.rect.origin - shift,
-            size: layout.rect.size,
-        };
-        if rect.contains(position) && clip.is_none_or(|c| c.contains(position)) {
-            matches.push(id);
-        }
-        let (shift, clip) = match app.component::<Viewport>(id) {
-            Some(v) => {
-                let clip = if v.clip {
-                    let padding_box = rect.inset(layout.border);
-                    Some(clip.map_or(padding_box, |c| intersect(c, padding_box)))
-                } else {
-                    clip
-                };
-                (shift + v.scroll, clip)
-            }
-            None => (shift, clip),
-        };
-        if let Some(children) = app.tree().children(id) {
-            stack.extend(children.iter().rev().map(|&c| (c, shift, clip)));
-        }
-    }
+    let mut ancestors = Vec::new();
+    walk(
+        app,
+        window,
+        Point::default(),
+        None,
+        position,
+        &mut matches,
+        &mut ancestors,
+    );
     matches.reverse();
     matches
+}
+
+fn walk(
+    app: &App,
+    id: NodeId,
+    shift: Point,
+    clip: Option<Rect>,
+    position: Point,
+    matches: &mut HitSet,
+    ancestors: &mut Vec<NodeId>,
+) {
+    let layout = app
+        .component::<ComputedLayout>(id)
+        .copied()
+        .unwrap_or_default();
+    let rect = Rect {
+        origin: layout.rect.origin - shift,
+        size: layout.rect.size,
+    };
+    let inside = rect.contains(position) && clip.is_none_or(|c| c.contains(position));
+    if inside {
+        if app.component::<BlockInput>(id).is_some_and(|b| b.0) {
+            matches.clear();
+            matches.extend_from_slice(ancestors);
+        }
+        matches.push(id);
+        ancestors.push(id);
+    }
+    let (shift, clip) = match app.component::<Viewport>(id) {
+        Some(v) => {
+            let clip = if v.clip {
+                let padding_box = rect.inset(layout.border);
+                Some(clip.map_or(padding_box, |c| intersect(c, padding_box)))
+            } else {
+                clip
+            };
+            (shift + v.scroll, clip)
+        }
+        None => (shift, clip),
+    };
+    if let Some(children) = app.tree().children(id) {
+        for &c in children {
+            walk(app, c, shift, clip, position, matches, ancestors);
+        }
+    }
+    if inside {
+        ancestors.pop();
+    }
 }
 
 /// The overlap of two rects; zero-sized (so it contains nothing) when
@@ -86,7 +128,9 @@ mod tests {
 
     fn app() -> App {
         let mut app = App::new();
-        app.add_module(LayoutModule).add_module(WindowModule);
+        app.add_module(LayoutModule)
+            .add_module(WindowModule)
+            .register_component::<BlockInput>();
         app
     }
 
@@ -249,6 +293,63 @@ mod tests {
             hit_test(&app, win, Point::new(25.0, 12.0)).into_vec(),
             vec![win],
             "inside the button's clip, outside the card's"
+        );
+    }
+
+    #[test]
+    fn block_input_stops_hits_from_reaching_earlier_siblings() {
+        let mut app = App::new();
+        app.add_module(LayoutModule)
+            .add_module(WindowModule)
+            .add_module(crate::InteractivityModule);
+        let win = app
+            .spawn(
+                app.root(),
+                window().layout(LayoutStyle::default().size(px(200.0), px(200.0))),
+            )
+            .id();
+        let behind = app
+            .spawn_with(
+                win,
+                Leaf,
+                (LayoutStyle::default().absolute().size(px(200.0), px(200.0)),),
+            )
+            .id();
+        let overlay = app
+            .spawn_with(
+                win,
+                Leaf,
+                (
+                    LayoutStyle::default().absolute().size(px(200.0), px(200.0)),
+                    BlockInput(true),
+                ),
+            )
+            .id();
+        let child = app
+            .spawn_with(
+                overlay,
+                Leaf,
+                (LayoutStyle::default().size(px(100.0), px(100.0)),),
+            )
+            .id();
+        app.tick();
+
+        assert_eq!(
+            hit_test(&app, win, Point::new(50.0, 50.0)).into_vec(),
+            vec![child, overlay, win],
+            "overlay blocks earlier sibling while keeping its own descendants and ancestors"
+        );
+        assert_eq!(
+            hit_test(&app, win, Point::new(150.0, 150.0)).into_vec(),
+            vec![overlay, win],
+            "scrim area blocks earlier sibling too"
+        );
+
+        app.component_mut::<BlockInput>(overlay).unwrap().0 = false;
+        assert_eq!(
+            hit_test(&app, win, Point::new(150.0, 150.0)).into_vec(),
+            vec![overlay, behind, win],
+            "BlockInput(false) passes hits through"
         );
     }
 }

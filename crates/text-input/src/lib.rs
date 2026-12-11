@@ -35,9 +35,14 @@
 //!   and an `Enter` re-enables for the widget still focused if it is in
 //!   the entered surface's window, and blurs it if it is in another: a
 //!   field in a window the user left, or one now hidden, does not take
-//!   the input method from the window they went to. Without
-//!   presentation's `Surfaces` there is no telling which window a
-//!   surface is, and every `Enter` re-enables.
+//!   the input method from the window they went to. A field focused
+//!   while the text input is entered on another of the app's windows
+//!   (a prompt's field, the keyboard focus still on the window under it)
+//!   waits for the `Enter` on its own: enabling for the other surface
+//!   would raise the input panel there, and the `Leave` and `Enter` that
+//!   follow would drop and raise it again. Without presentation's
+//!   `Surfaces` there is no telling which window a surface is, and every
+//!   `Enter` re-enables.
 //! - An edit is everything one `done` carries. The `preedit_string`,
 //!   `commit_string` and `delete_surrounding_text` events since the last
 //!   `done` accumulate in [`TextInput`]; the `done` emits one
@@ -73,30 +78,33 @@
 //! use widgets::prelude::*;
 //! use window::prelude::*;
 //!
-//! let mut app = App::new();
-//! app.add_module(LayoutModule)
-//!     .add_module(PaintModule)
-//!     .add_module(WindowModule)
-//!     .add_module(InteractivityModule);
-//! app.add_module(RingModule::default())
-//!     .add_module(WaylandModule::new().bind::<WlSeat>())
-//!     .add_module(TextInputModule);
-//! app.insert_resource(Atlas::new());
-//! let font = app
-//!     .resource_mut::<Atlas>()
-//!     .add_font(include_bytes!("../../atlas/tests/fixtures/Inter-Regular.ttf"))
-//!     .unwrap();
-//! let root = app.root();
-//! let win = app.spawn(root, window());
-//! app.spawn(win, input(font));
-//! // A press on the input focuses it, the compositor raises the OSK,
-//! // and every key press lands in the widget.
-//! app.run();
+//! fn main() -> std::process::ExitCode {
+//!     let mut app = App::new();
+//!     app.add_module(LayoutModule)
+//!         .add_module(PaintModule)
+//!         .add_module(WindowModule)
+//!         .add_module(InteractivityModule);
+//!     app.add_module(RingModule::default())
+//!         .add_module(WaylandModule::new().bind::<WlSeat>())
+//!         .add_module(TextInputModule);
+//!     app.insert_resource(Atlas::new());
+//!     let font = app
+//!         .resource_mut::<Atlas>()
+//!         .add_font(include_bytes!("../../atlas/tests/fixtures/Inter-Regular.ttf"))
+//!         .unwrap();
+//!     let root = app.root();
+//!     let win = app.spawn(root, window());
+//!     app.spawn(win, input(font));
+//!     // A press on the input focuses it, the compositor raises the OSK,
+//!     // and every key press lands in the widget. Until the run ends, how
+//!     // it ended is the exit code.
+//!     app.run()
+//! }
 //! ```
 
 use app::prelude::*;
 use interactivity::{KeyboardFocus, Press};
-use presentation::Surfaces;
+use presentation::{KeyboardInteractivity, Surfaces};
 use wayland::prelude::*;
 use widgets::{ContentHint, ContentPurpose, Input, InputEdit, InputFocus};
 use window::InWindow;
@@ -113,9 +121,10 @@ const SURROUNDING_MAX: usize = 4000;
 /// `WaylandModule` bound.
 pub struct TextInput {
     input: ZwpTextInputV3,
-    /// Whether the compositor's text-input focus is on our surface; an
-    /// `enable` is only valid while it is.
-    entered: bool,
+    /// The surface of ours the compositor's text-input focus is on; an
+    /// `enable` is only valid while there is one, and only meant for a
+    /// field in its window.
+    entered: Option<ObjectId>,
     /// Whether a committed `enable` is in effect.
     enabled: bool,
     /// The input widget that wants the text, if any.
@@ -160,7 +169,7 @@ impl Module for TextInputModule {
         };
         app.insert_resource(TextInput {
             input,
-            entered: false,
+            entered: None,
             enabled: false,
             focused: None,
             pending: None,
@@ -174,26 +183,60 @@ impl Module for TextInputModule {
     }
 }
 
+/// Whether `w`'s window takes keyboard focus exclusively (a prompt layer),
+/// so showing it is about to move text-input focus off the current surface
+/// on its own.
+fn exclusive_window(app: &App, w: NodeId) -> bool {
+    if !app.has_resource::<Surfaces>() {
+        return false;
+    }
+    app.component::<InWindow>(w)
+        .and_then(|i| i.0)
+        .is_some_and(|window| {
+            app.resource::<Surfaces>().keyboard_interactivity_of(window)
+                == Some(KeyboardInteractivity::Exclusive)
+        })
+}
+
 /// Focus `w`: the committed `enable` for it, with its text as the
 /// surrounding text. A different widget already enabled is disabled
-/// first, as the protocol asks. Before an `Enter` the flags are all the
-/// request can set: the `Enter` that follows runs this again. Protocol
-/// only — the caret toggle is the widget's own `InputFocus` handler,
-/// driven by the emits the press path and `on_focus` produce.
+/// first, as the protocol asks. Before an `Enter` on `w`'s window the
+/// flags are all the request can set: the `Enter` that follows runs this
+/// again. Protocol only — the caret toggle is the widget's own
+/// `InputFocus` handler, driven by the emits the press path and
+/// `on_focus` produce.
 fn focus(app: &mut App, w: NodeId) {
     let field = field(app, w).unwrap_or_default();
+    let (prev, entered) = {
+        let ti = app.resource::<TextInput>();
+        (ti.focused.filter(|&p| p != w), ti.entered)
+    };
+    let here = entered.is_some_and(|surface| in_window_of(app, w, surface));
+    // Moving to a field in an exclusive-focus window (a prompt about to
+    // map): leave the current surface's input method up until `Leave` +
+    // `Enter` moves focus, avoiding a keyboard hide/show cycle before the
+    // new window's first frame.
+    let keep_until_leave = !here && exclusive_window(app, w);
     app.resource_mut::<KeyboardFocus>().focus(w);
-    let (mut ti, mut wl) = app.query::<(ResMut<TextInput>, ResMut<Wayland>)>();
-    let ti = &mut *ti;
-    if ti.enabled {
-        ti.input.disable(&mut wl);
-        ti.input.commit(&mut wl);
-        ti.enabled = false;
+    {
+        let (mut ti, mut wl) = app.query::<(ResMut<TextInput>, ResMut<Wayland>)>();
+        let ti = &mut *ti;
+        if ti.enabled && !keep_until_leave {
+            ti.input.disable(&mut wl);
+            ti.input.commit(&mut wl);
+            ti.enabled = false;
+        }
+        ti.focused = Some(w);
+        ti.pending = None;
+        if here {
+            enable(ti, &mut wl, &field);
+        }
     }
-    ti.focused = Some(w);
-    ti.pending = None;
-    if ti.entered {
-        enable(ti, &mut wl, &field);
+    // Blur the previously focused widget and clear any uncommitted preedit:
+    // `on_keyboard_focus` won't do this because `ti.focused` already moved.
+    if let Some(prev) = prev {
+        app.emit(InputEdit::default(), prev);
+        app.emit(InputFocus { focused: false }, prev);
     }
 }
 
@@ -245,10 +288,14 @@ const SHOW_INPUT_PANEL_SINCE: u32 = 2;
 /// press: a key edit sends the same `InputFocus` as a press does, and must
 /// not bring a hidden keyboard back.
 fn on_press(app: &mut App, e: &Emitted<Press>) {
-    let Some(w) = app.resource::<TextInput>().focused else {
+    let (w, enabled) = {
+        let ti = app.resource::<TextInput>();
+        (ti.focused, ti.enabled)
+    };
+    let Some(w) = w else {
         return;
     };
-    if !app.resource::<TextInput>().enabled || !e.targets.contains(&w) {
+    if !enabled || !e.targets.contains(&w) || !focused_here(app, w) {
         return;
     }
     let shows = {
@@ -364,6 +411,9 @@ fn on_focus(app: &mut App, e: &Emitted<InputFocus>) {
 /// `cause`, committed. A no-op when not enabled or not entered, and for a
 /// sensitive field.
 fn report(app: &mut App, w: NodeId, cause: ZwpTextInputV3ChangeCause) {
+    if !focused_here(app, w) {
+        return;
+    }
     let Some((text, cursor)) = field(app, w).and_then(|f| f.surrounding) else {
         return;
     };
@@ -389,6 +439,17 @@ fn in_window_of(app: &App, w: NodeId, surface: ObjectId) -> bool {
         .is_some_and(|window| app.resource::<Surfaces>().window_of(surface) == Some(window))
 }
 
+/// Whether `w` holds the text focus, on the surface the compositor
+/// entered: the one check every path that would talk to the input
+/// method on `w`'s behalf (a press, a report, a done) goes through.
+fn focused_here(app: &App, w: NodeId) -> bool {
+    let ti = app.resource::<TextInput>();
+    ti.focused == Some(w)
+        && ti
+            .entered
+            .is_some_and(|surface| in_window_of(app, w, surface))
+}
+
 /// The protocol's events. The edit events accumulate; `done` hands them
 /// to the focused widget as one `InputEdit`.
 fn on_text_input(app: &mut App, e: &ZwpTextInputV3Event) {
@@ -396,7 +457,10 @@ fn on_text_input(app: &mut App, e: &ZwpTextInputV3Event) {
         ZwpTextInputV3Event::Enter { surface, .. } => {
             let w = {
                 let mut ti = app.resource_mut::<TextInput>();
-                ti.entered = true;
+                if ti.entered != Some(surface.id()) {
+                    ti.enabled = false;
+                }
+                ti.entered = Some(surface.id());
                 ti.pending = None;
                 ti.focused.filter(|_| !ti.enabled)
             };
@@ -413,7 +477,7 @@ fn on_text_input(app: &mut App, e: &ZwpTextInputV3Event) {
         ZwpTextInputV3Event::Leave { .. } => {
             let w = {
                 let mut ti = app.resource_mut::<TextInput>();
-                ti.entered = false;
+                ti.entered = None;
                 ti.enabled = false;
                 ti.pending = None;
                 ti.focused
@@ -453,7 +517,9 @@ fn on_text_input(app: &mut App, e: &ZwpTextInputV3Event) {
             // preedit the widget is showing: a default `InputEdit`
             // carries no commit and an empty preedit, which `apply`
             // turns into `self.preedit = None`.
-            if let Some(w) = w {
+            if let Some(w) = w
+                && focused_here(app, w)
+            {
                 app.emit(edit.unwrap_or_default(), w);
             }
         }

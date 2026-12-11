@@ -127,14 +127,15 @@ pub use events::{
     Clicked, Enter, Exit, KeyPress, KeyRelease, KeyRepeat, Press, PressCancelled, PressMoved,
     Release,
 };
+pub use hit_test::BlockInput;
 pub use keyboard::{Focusable, KeyMeaning, KeyState, KeyboardFocus, KeyboardInput, Modifiers};
 pub use module::InteractivityModule;
 
 pub mod prelude {
     pub use crate::{
-        Clicked, ContactClaimed, ContactId, ContactInput, ContactPhase, Contacts, ContextClaim,
-        Enter, Exit, Focusable, GrabPresses, InteractivityModule, KeyMeaning, KeyPress, KeyRelease,
-        KeyRepeat, KeyState, KeyboardFocus, KeyboardInput, Modifiers, Press, PressCancelled,
-        PressMoved, Release,
+        BlockInput, Clicked, ContactClaimed, ContactId, ContactInput, ContactPhase, Contacts,
+        ContextClaim, Enter, Exit, Focusable, GrabPresses, InteractivityModule, KeyMeaning,
+        KeyPress, KeyRelease, KeyRepeat, KeyState, KeyboardFocus, KeyboardInput, Modifiers, Press,
+        PressCancelled, PressMoved, Release,
     };
 }

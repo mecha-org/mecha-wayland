@@ -43,12 +43,19 @@ pub struct Context<'a, W: Widget> {
     app: &'a mut App,
     me: Handle<W>,
     target: NodeId,
+    /// Set by [`Context::stop_propagation`].
+    pub(crate) stopped: bool,
 }
 
 impl<'a, W: Widget> Context<'a, W> {
     /// Built by dispatch after it checked the owner is live.
     pub(crate) fn new(app: &'a mut App, me: Handle<W>, target: NodeId) -> Self {
-        Self { app, me, target }
+        Self {
+            app,
+            me,
+            target,
+            stopped: false,
+        }
     }
 
     // ── owner and target ─────────────────────────────────────────────────
@@ -138,6 +145,13 @@ impl<'a, W: Widget> Context<'a, W> {
     /// in the same call. Also under [`App::fetch`]'s conditions.
     pub fn fetch<Q: Query>(&mut self) -> Q::One<'_> {
         self.app.fetch::<Q>(self.me)
+    }
+
+    /// The event being handled reaches no target after this one; the
+    /// rest of this target's handlers still run. No effect from a
+    /// context made by [`Context::at`].
+    pub fn stop_propagation(&mut self) {
+        self.stopped = true;
     }
 
     // ── messages: queue only ─────────────────────────────────────────────

@@ -789,10 +789,11 @@ impl<W: Widget> Spawner<'_, W> {
         let owner = self.me;
         let erased: Handler<E> = Box::new(move |app: &mut App, target: NodeId, event: &E| {
             if !app.is_live(owner) {
-                return;
+                return false;
             }
             let mut ctx = Context::new(app, owner, target);
             handler(&mut ctx, event);
+            ctx.stopped
         });
         let len = self.app.slots.len();
         self.app
@@ -896,7 +897,7 @@ mod tests {
         app.handlers.column_mut::<Poke>(len);
         let id = app.spawn(app.root(), Leaf).id();
         let column = app.handlers.column_of::<Poke>().unwrap();
-        column.get_mut(id.slot()).0.push(Box::new(|_, _, _| {}));
+        column.get_mut(id.slot()).0.push(Box::new(|_, _, _| false));
         assert_eq!(column.get(id.slot()).0.len(), 1, "spawn grew the column");
         app.remove(id);
         let column = app.handlers.column_of::<Poke>().unwrap();

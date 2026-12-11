@@ -203,6 +203,27 @@ impl Scrollable {
     }
 }
 
+/// Extension methods on a [`Scrollable`] context.
+pub trait ScrollableContextExt {
+    /// Stop any active drag or glide, release press grabs, and jump back to
+    /// offset `0`. Use when repopulating or reopening a reused list.
+    fn reset_scroll(&mut self);
+}
+
+impl ScrollableContextExt for Context<'_, Scrollable> {
+    fn reset_scroll(&mut self) {
+        let axis = {
+            let me = self.me();
+            me.state = State::Idle;
+            me.axis
+        };
+        set_grab(self, false);
+        if let Some(viewport) = self.component_mut::<Viewport>() {
+            set_offset(viewport, axis, 0.0);
+        }
+    }
+}
+
 /// The offset `viewport` holds along `axis`.
 pub(crate) fn offset(viewport: &Viewport, axis: Axis) -> f64 {
     axis.of(viewport.scroll)

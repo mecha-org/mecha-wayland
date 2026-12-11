@@ -39,7 +39,7 @@
 
       While in effect, surfaces stack front to back by role, in this order:
 
-      1. prompt
+      1. prompt (and its scrim, directly beneath it)
       2. edge
       3. bar
       4. osd
@@ -134,6 +134,10 @@
           A question from the system that the user must answer, such as a
           power menu or a password dialog. It stacks above every other role,
           except the keyboard while a prompt has keyboard focus.
+
+          A prompt that keeps to the space other surfaces leave (exclusive
+          zone 0), below the bar and above the keyboard, can dim and block
+          everything around it with mx_shell_surface_v1.set_scrim.
         </description>
       </entry>
       <entry name="panel" value="7" summary="shell panel over apps and the keyboard">
@@ -176,11 +180,12 @@
 
   <interface name="mx_shell_surface_v1" version="1">
     <description summary="a layer surface's shell state">
-      The role and visibility of one zwlr_layer_surface_v1. If the layer
-      surface is destroyed, the shell surface becomes inert: its requests do
-      nothing, and the client should destroy it. The shell state goes with
-      the layer surface: a new layer surface on the same wl_surface starts
-      shown, without a role, and may get a shell surface of its own.
+      The role, visibility and optional scrim of one zwlr_layer_surface_v1. If
+      the layer surface is destroyed, the shell surface becomes inert: its
+      requests do nothing, and the client should destroy it. The shell state
+      goes with the layer surface: a new layer surface on the same wl_surface
+      starts shown, without a role or scrim, and may get a shell surface of its
+      own.
     </description>
 
     <request name="set_hidden">
@@ -209,9 +214,9 @@
     <request name="destroy" type="destructor">
       <description summary="remove the shell state">
         Destroy the shell surface. From the layer surface's next commit, it is
-        shown and has no role, and stacks as layer shell defines. A new shell
-        surface may be created for it only before its first configure, as for
-        the first.
+        shown, has no role and no scrim, and stacks as layer shell defines. A
+        new shell surface may be created for it only before its first
+        configure, as for the first.
       </description>
     </request>
 
@@ -233,6 +238,32 @@
         state the output is already in does nothing.
       </description>
       <arg name="showing" type="uint"/>
+    </request>
+
+    <request name="set_scrim">
+      <description summary="dim and block everything beneath the surface">
+        Draw a solid full-output backdrop of the given colour directly
+        beneath prompts (above edges, bars and everything below) while this
+        surface is mapped and not hidden, and block pointer and touch input
+        (including edge gestures) from reaching anything beneath the
+        backdrop.
+
+        Each channel is a straight-alpha component in 0..=UINT32_MAX (0 is
+        0.0, UINT32_MAX is 1.0). An alpha of 0 disables the scrim (the
+        default).
+
+        Double-buffered: it applies on the next wl_surface.commit, with the
+        rest of that commit, so a prompt surface can set it once and its
+        scrim appears and disappears atomically with the surface's own
+        buffer and hidden state.
+
+        Takes effect only while the surface has the prompt role on the
+        overlay layer.
+      </description>
+      <arg name="r" type="uint"/>
+      <arg name="g" type="uint"/>
+      <arg name="b" type="uint"/>
+      <arg name="a" type="uint"/>
     </request>
 
     <event name="showing_home">

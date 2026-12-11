@@ -27,17 +27,20 @@
 //!   surface with no buffer at the compositor has no refresh to wait for,
 //!   and commits bare only when [`Surfaces::request_commit`] asked. The
 //!   callback's `done` and a buffer's `release` each try again.
-//! - A configure settles the size and, when the device size changed,
-//!   replaces the two slots and drops the outstanding callback (a hidden
-//!   surface may never get its `done`, and the new size must still be
-//!   committed), and always asks for a frame. It must: `window` lets one
+//! - A configure settles the size and, for a shown window when the device
+//!   size changed, replaces the two slots and drops the outstanding callback
+//!   (a hidden surface may never get its `done`, and the new size must still
+//!   be committed), and always asks for a frame. Hidden windows defer slot
+//!   allocation and resize until shown so reconfigures don't churn DMABUFs
+//!   for invisible surfaces. It must: `window` lets one
 //!   frame request stand until a `Frame` answers it, so a configure that
 //!   asked for none would strand the request the window's own content
 //!   raised before the compositor ever configured it, and nothing would
 //!   ever draw. The window's pending request is let through for it
 //!   (`Window::reopen`), as `wanting` holds it already. A new size asks
 //!   through the relayout the `Resized` causes, after it; the same size
-//!   asks at once. A preferred scale change replaces the slots and kicks.
+//!   asks at once. A preferred scale change replaces the slots (when shown)
+//!   and kicks.
 //! - A layer window is hidden and shown with [`Surfaces::set_hidden`]: in
 //!   place where the compositor offers shell surfaces, else by unmapping.
 //!   Its layer state (layer, anchors, zone, keyboard interactivity, size)
@@ -104,11 +107,11 @@
 //! assert_eq!(f.app.component::<LayoutStyle>(win).unwrap().width, px(320.0));
 //! ```
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use app::prelude::*;
 use atlas::{Atlas, Rescaled};
-use geometry::{Rect, Size};
+use geometry::{Color, Rect, Size};
 use gles::{Budget, Device};
 use layout::prelude::*;
 use render::Scenes;
@@ -133,7 +136,7 @@ pub mod prelude {
     pub use crate::{
         Anchor, BUFFERS, DEFAULT_SIZE, KeyboardInteractivity, Layer, LayerRole, LockState,
         PresentationModule, Role, SessionLock, SessionLockFinished, SessionLocked, ShellRole,
-        ShowingHome, Surfaces, set_window_hidden,
+        ShowingHome, Surfaces, set_window_hidden, set_window_scrim,
     };
 }
 
@@ -232,6 +235,27 @@ struct Entry {
     layer_held: bool,
 }
 
+/// A straight-alpha channel `0.0..=1.0` as the full `u32` range
+/// `mx_shell_surface_v1.set_scrim` takes. Non-finite values clamp to `0`.
+fn scrim_channel(channel: f32) -> u32 {
+    if !channel.is_finite() {
+        return 0;
+    }
+    (f64::from(channel.clamp(0.0, 1.0)) * f64::from(u32::MAX)).round() as u32
+}
+
+/// Convert an optional colour to the quantized `(r, g, b, a)` straight-alpha
+/// channels `mx_shell_surface_v1.set_scrim` takes, or `None` when alpha rounds
+/// to `0` (scrim disabled).
+fn scrim_channels(color: Option<Color>) -> Option<(u32, u32, u32, u32)> {
+    let c = color?;
+    let a = scrim_channel(c.a);
+    if a == 0 {
+        return None;
+    }
+    Some((scrim_channel(c.r), scrim_channel(c.g), scrim_channel(c.b), a))
+}
+
 /// A layer window's `mx_shell_surface_v1`: its role, and the way
 /// [`Surfaces::set_hidden`] hides it in place.
 struct InPlace {
@@ -241,6 +265,8 @@ struct InPlace {
     show_pending: bool,
     /// Its output shows home, as last asked or told.
     showing_home: bool,
+    /// Quantized backdrop colour last sent via `set_scrim`, if any.
+    scrim: Option<(u32, u32, u32, u32)>,
 }
 
 impl InPlace {
@@ -301,16 +327,21 @@ impl Entry {
     }
 }
 
+/// What was asked for a window before `on_spawned` made its entry.
+#[derive(Default)]
+struct Pending {
+    hidden: bool,
+    layer: Option<Layer>,
+    showing_home: bool,
+    scrim: Option<(u32, u32, u32, u32)>,
+}
+
 /// Presentation's own state: one entry per window it put on screen, and
 /// the owner of every object it created.
 pub struct Surfaces {
     entries: HashMap<NodeId, Entry>,
-    /// Windows hidden before `on_spawned` made their entry.
-    pending_hidden: HashSet<NodeId>,
-    /// The layer wanted for windows whose entry does not exist yet.
-    pending_layer: HashMap<NodeId, Layer>,
-    /// Windows asked to show home before `on_spawned` made their entry.
-    pending_showing_home: HashMap<NodeId, bool>,
+    /// What was asked for windows whose entry does not exist yet.
+    pending: HashMap<NodeId, Pending>,
     /// Windows shown without a fresh initial commit: their frame is asked
     /// for at `on_post_tick`, which has the `App`.
     to_kick: Vec<NodeId>,
@@ -389,6 +420,17 @@ pub fn set_window_hidden(app: &mut App, window: NodeId, hidden: bool) {
     }
     let (mut surfaces, mut wl) = app.query::<(ResMut<Surfaces>, ResMut<Wayland>)>();
     surfaces.set_hidden(window, hidden, &mut wl);
+}
+
+/// Set or clear a prompt layer window's compositor-drawn backdrop scrim:
+/// [`Surfaces::set_scrim`] for a caller holding the [`App`]. No-op without
+/// presentation and Wayland installed, as in tests.
+pub fn set_window_scrim(app: &mut App, window: NodeId, color: Option<Color>) {
+    if !app.has_resource::<Surfaces>() || !app.has_resource::<Wayland>() {
+        return;
+    }
+    let (mut surfaces, mut wl) = app.query::<(ResMut<Surfaces>, ResMut<Wayland>)>();
+    surfaces.set_scrim(window, color, &mut wl);
 }
 
 impl Surfaces {
@@ -512,7 +554,9 @@ impl Surfaces {
                     entry.send_layer_state(wl);
                     entry.surface.commit(wl);
                 }
-                self.to_kick.push(window);
+                if !self.to_kick.contains(&window) {
+                    self.to_kick.push(window);
+                }
             }
         }
     }
@@ -523,9 +567,10 @@ impl Surfaces {
     /// compositor's state for it, so its show waits for a fresh configure
     /// and draws the whole window.
     ///
-    /// Hidden in place, the window keeps its buffer, configure state and
-    /// slots, and the compositor neither shows it, gives it input nor counts
-    /// its exclusive zone. The hide is sent and committed at once, and the
+    /// Hidden in place, the window keeps its buffer and configure state (slot
+    /// allocation and resize are deferred until shown if size or scale
+    /// changes while hidden), and the compositor neither shows it, gives it
+    /// input nor counts its exclusive zone. The hide is sent and committed at
     /// outstanding frame callback is dropped: the compositor answers none
     /// while the window is hidden, and the show must not wait on one. Layer
     /// state set while hidden goes at once: the compositor keeps it and
@@ -540,11 +585,7 @@ impl Surfaces {
     /// tick) makes the entry start hidden. No-op for a toplevel.
     pub fn set_hidden(&mut self, window: NodeId, hidden: bool, wl: &mut Wayland) {
         let Some(entry) = self.entries.get_mut(&window) else {
-            if hidden {
-                self.pending_hidden.insert(window);
-            } else {
-                self.pending_hidden.remove(&window);
-            }
+            self.pending.entry(window).or_default().hidden = hidden;
             return;
         };
         let Some(in_place) = entry.in_place.as_mut() else {
@@ -561,7 +602,9 @@ impl Surfaces {
             // Not wanting yet: the frame asked for at `PostTick` comes after
             // this tick's layout, where an earlier `kick` (a buffer released
             // meanwhile) would draw what it has yet to update.
-            self.to_kick.push(window);
+            if !self.to_kick.contains(&window) {
+                self.to_kick.push(window);
+            }
             return;
         }
         // Hidden again before the frame that would show it: nothing was sent.
@@ -585,7 +628,7 @@ impl Surfaces {
     /// compositor offers no shell surfaces.
     pub fn set_showing_home(&mut self, window: NodeId, showing: bool, wl: &mut Wayland) {
         let Some(entry) = self.entries.get_mut(&window) else {
-            self.pending_showing_home.insert(window, showing);
+            self.pending.entry(window).or_default().showing_home = showing;
             return;
         };
         let Some(in_place) = entry.in_place.as_mut() else {
@@ -599,6 +642,34 @@ impl Surfaces {
         }
     }
 
+    /// Set or clear a layer window's solid backdrop scrim via
+    /// `mx_shell_surface_v1.set_scrim`. Double-buffered on the surface: when
+    /// set before `on_spawned`, while hidden, or while a show is waiting for
+    /// the next frame, it applies atomically with the surface's next commit
+    /// (such as its show + buffer); when changed on a window already shown,
+    /// it commits straight away. `None` or a zero-alpha colour disables the
+    /// scrim. No-op for a toplevel or where the compositor offers no shell
+    /// surfaces.
+    pub fn set_scrim(&mut self, window: NodeId, color: Option<Color>, wl: &mut Wayland) {
+        let channels = scrim_channels(color);
+        let Some(entry) = self.entries.get_mut(&window) else {
+            self.pending.entry(window).or_default().scrim = channels;
+            return;
+        };
+        let Some(in_place) = entry.in_place.as_mut() else {
+            return;
+        };
+        if in_place.scrim == channels {
+            return;
+        }
+        in_place.scrim = channels;
+        let (r, g, b, a) = channels.unwrap_or((0, 0, 0, 0));
+        in_place.shell_surface.set_scrim(wl, r, g, b, a);
+        if !entry.hidden && !in_place.show_pending && entry.attached {
+            entry.surface.commit(wl);
+        }
+    }
+
     /// Move a layer window to `layer`: sends
     /// `zwlr_layer_surface_v1.set_layer` and commits; while hidden by
     /// unmapping, only kept for the show. The same layer sends nothing. A
@@ -606,7 +677,7 @@ impl Surfaces {
     /// `layer` instead of the layer in its [`Role`]. No-op for a toplevel.
     pub fn set_layer(&mut self, window: NodeId, layer: Layer, wl: &mut Wayland) {
         let Some(entry) = self.entries.get_mut(&window) else {
-            self.pending_layer.insert(window, layer);
+            self.pending.entry(window).or_default().layer = Some(layer);
             return;
         };
         let Some((role, _)) = entry.layer.as_mut() else {
@@ -814,9 +885,7 @@ impl Module for PresentationModule {
         };
         app.register_component::<Role>().insert_resource(Surfaces {
             entries: HashMap::new(),
-            pending_hidden: HashSet::new(),
-            pending_layer: HashMap::new(),
-            pending_showing_home: HashMap::new(),
+            pending: HashMap::new(),
             to_kick: Vec::new(),
             rescale: Rescale::Settled,
             owner: HashMap::new(),
@@ -918,17 +987,23 @@ fn on_spawned(app: &mut App, s: &Spawned) {
 
     let (mut surfaces, mut wl) = app.query::<(ResMut<Surfaces>, ResMut<Wayland>)>();
     let surface = compositor.create_surface(&mut wl);
+    let Pending {
+        hidden: pending_hidden,
+        layer: wanted_layer,
+        showing_home: pending_showing_home,
+        scrim: pending_scrim,
+    } = surfaces.pending.remove(&s.id).unwrap_or_default();
     let layer = match &role {
         Role::Layer(l) => {
             let mut l = l.clone();
-            if let Some(wanted) = surfaces.pending_layer.remove(&s.id) {
+            if let Some(wanted) = wanted_layer {
                 l.layer = wanted;
             }
             Some((l, requested))
         }
         Role::Toplevel | Role::Lock(_) => None,
     };
-    let hidden = surfaces.pending_hidden.remove(&s.id) && matches!(role, Role::Layer(_));
+    let hidden = pending_hidden && matches!(role, Role::Layer(_));
     let mut in_place = None;
     let shell = match role {
         Role::Toplevel => {
@@ -955,15 +1030,19 @@ fn on_spawned(app: &mut App, s: &Spawned) {
                 if hidden {
                     shell_surface.set_hidden(&mut wl, 1);
                 }
-                let showing_home = surfaces.pending_showing_home.remove(&s.id) == Some(true);
+                let showing_home = pending_showing_home;
                 if showing_home {
                     shell_surface.set_showing_home(&mut wl, 1);
+                }
+                if let Some((r, g, b, a)) = pending_scrim {
+                    shell_surface.set_scrim(&mut wl, r, g, b, a);
                 }
                 surfaces.owner.insert(shell_surface.id(), s.id);
                 in_place = Some(InPlace {
                     shell_surface,
                     show_pending: false,
                     showing_home,
+                    scrim: pending_scrim,
                 });
             }
             ls.set_anchor(&mut wl, l.anchor);
@@ -1100,34 +1179,28 @@ fn settle(app: &mut App, w: NodeId, proposed: (i32, i32)) {
         pick(proposed.0, layout.width, DEFAULT_SIZE.width),
         pick(proposed.1, layout.height, DEFAULT_SIZE.height),
     );
-    {
+    let hidden = {
         let (mut surfaces, mut wl) = app.query::<(ResMut<Surfaces>, ResMut<Wayland>)>();
         let s = &mut *surfaces;
         let Some(entry) = s.entries.get_mut(&w) else {
             return;
         };
         entry.size = size;
-        let (dw, dh) = device_size(size, entry.scale);
-        let stale = entry
-            .slots
-            .as_ref()
-            .is_none_or(|b| (b.width, b.height) != (dw, dh));
-        if stale {
-            entry.drop_callback(&mut s.owner);
-            replace_slots(
-                entry,
-                &mut s.owner,
-                &mut s.device,
-                s.dmabuf,
-                &s.formats,
-                &mut wl,
-                w,
-            );
-        }
         entry.configured = true;
-        entry.wanting = true;
-    }
+        if entry.hidden {
+            // Hidden windows defer slot allocation and resize until shown so
+            // reconfigures (such as keyboard zone changes) don't churn DMABUFs
+            // for invisible surfaces.
+            true
+        } else {
+            settle_slots(s, w, &mut wl);
+            false
+        }
+    };
     app.emit(Resized { size }, w);
+    if hidden {
+        return;
+    }
     // Its standing request is wanted already; the frame is asked for below.
     if let Some(window) = app.widget_mut::<Window>(w) {
         window.reopen();
@@ -1135,6 +1208,33 @@ fn settle(app: &mut App, w: NodeId, proposed: (i32, i32)) {
     if size == layout {
         app.signal(RequestFrame(w));
     }
+}
+
+/// A rendered window's slots for its settled size: new ones if the device
+/// size changed, dropping the outstanding callback; a frame wanted either
+/// way.
+fn settle_slots(s: &mut Surfaces, w: NodeId, wl: &mut Wayland) {
+    let Some(entry) = s.entries.get_mut(&w) else {
+        return;
+    };
+    let (dw, dh) = device_size(entry.size, entry.scale);
+    let stale = entry
+        .slots
+        .as_ref()
+        .is_none_or(|b| (b.width, b.height) != (dw, dh));
+    if stale {
+        entry.drop_callback(&mut s.owner);
+        replace_slots(
+            entry,
+            &mut s.owner,
+            &mut s.device,
+            s.dmabuf,
+            &s.formats,
+            wl,
+            w,
+        );
+    }
+    entry.wanting = true;
 }
 
 /// The one decision: configured, not hidden, no callback outstanding, a
@@ -1146,7 +1246,9 @@ fn kick(app: &mut App, w: NodeId) {
             && !e.hidden
             && e.callback.is_none()
             && e.wanting
-            && e.slots.as_ref().is_some_and(|b| b.free_slot().is_some())
+            && e.slots.as_ref().is_some_and(|b| {
+                (b.width, b.height) == device_size(e.size, e.scale) && b.free_slot().is_some()
+            })
     });
     if ready {
         app.resource_mut::<Surfaces>()
@@ -1503,15 +1605,30 @@ fn on_callback(app: &mut App, e: &WlCallbackEvent) {
 }
 
 /// Ask frames for the windows `set_hidden` showed while they were still
-/// configured, and after a rebuild queue [`Drained`] behind paint's drain.
+/// configured (allocating or resizing their slots now if deferred while
+/// hidden), and after a rebuild queue [`Drained`] behind paint's drain.
 fn on_post_tick(app: &mut App, _: &PostTick) {
     let (windows, drain) = {
-        let mut surfaces = app.resource_mut::<Surfaces>();
-        let drain = surfaces.rescale == Rescale::Pending;
+        let (mut surfaces, mut wl) = app.query::<(ResMut<Surfaces>, ResMut<Wayland>)>();
+        let s = &mut *surfaces;
+        let drain = s.rescale == Rescale::Pending;
         if drain {
-            surfaces.rescale = Rescale::Draining;
+            s.rescale = Rescale::Draining;
         }
-        (std::mem::take(&mut surfaces.to_kick), drain)
+        let mut windows = Vec::new();
+        for w in std::mem::take(&mut s.to_kick) {
+            let Some(entry) = s.entries.get(&w) else {
+                continue;
+            };
+            if entry.hidden {
+                continue;
+            }
+            if entry.configured {
+                settle_slots(s, w, &mut wl);
+            }
+            windows.push(w);
+        }
+        (windows, drain)
     };
     // Asked for, not kicked: a `Frame` signalled here would run before the
     // signals this tick's changes raise (animation's `Layout` copy among
@@ -1563,7 +1680,10 @@ fn on_surface(app: &mut App, e: &WlSurfaceEvent) {
             None
         } else {
             entry.scale = *factor;
-            if entry.configured {
+            // A hidden window rescales its slots when shown. Keep any
+            // outstanding callback: dropping it here would let `kick` draw
+            // before `on_scale_changed` rebuilds the atlas.
+            if entry.configured && !entry.hidden {
                 replace_slots(
                     entry,
                     &mut s.owner,
@@ -1598,10 +1718,8 @@ fn on_removed(app: &mut App, _: &Removed) {
     let dead: Vec<NodeId> = {
         let surfaces = app.resource::<Surfaces>();
         surfaces
-            .pending_layer
+            .pending
             .keys()
-            .chain(&surfaces.pending_hidden)
-            .chain(surfaces.pending_showing_home.keys())
             .copied()
             .filter(|&w| !app.is_live(w))
             .collect()
@@ -1609,9 +1727,7 @@ fn on_removed(app: &mut App, _: &Removed) {
     {
         let mut surfaces = app.resource_mut::<Surfaces>();
         for w in dead {
-            surfaces.pending_layer.remove(&w);
-            surfaces.pending_hidden.remove(&w);
-            surfaces.pending_showing_home.remove(&w);
+            surfaces.pending.remove(&w);
         }
     }
     let gone: Vec<NodeId> = {

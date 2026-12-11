@@ -995,8 +995,9 @@ const SHELL_SURFACE: u32 = 12;
 /// `mx_shell_surface_v1.set_hidden`.
 const GET_SHELL_SURFACE: u16 = 1;
 const SET_HIDDEN: u16 = 0;
-/// `mx_shell_surface_v1.set_showing_home`, and the `showing_home` event.
+/// `mx_shell_surface_v1.set_showing_home`, `set_scrim`, and the `showing_home` event.
 const SET_SHOWING_HOME: u16 = 2;
+const SET_SCRIM: u16 = 3;
 const EV_SHOWING_HOME: u16 = 0;
 
 /// The `ShowingHome`s a window heard.
@@ -1040,6 +1041,80 @@ fn showing_home_is_asked_once_and_heard_back() {
         sent(&f.requests(), SHELL_SURFACE, SET_SHOWING_HOME).count(),
         1,
         "asked again"
+    );
+}
+
+#[test]
+fn scrim_before_spawn_goes_with_initial_commit_and_clears_to_zero() {
+    let Some((_gpu, mut f)) = fake_with(SHELL_GLOBALS) else {
+        return;
+    };
+    let root = f.app.root();
+    let win = f
+        .app
+        .spawn_with(
+            root,
+            window().layout(LayoutStyle::default().column()),
+            (layer_role(),),
+        )
+        .id();
+    let color = Color::rgba(1.0, 0.5, 0.0, 0.5);
+    set_window_scrim(&mut f.app, win, Some(color));
+    f.app.tick();
+    f.turn();
+
+    let reqs = f.requests();
+    let scrim = sent(&reqs, SHELL_SURFACE, SET_SCRIM)
+        .next()
+        .expect("initial commit carries pending scrim");
+    let mut a = scrim.reader();
+    let channels = (a.uint(), a.uint(), a.uint(), a.uint());
+    assert_eq!(channels.0, Some(u32::MAX));
+    assert_eq!(channels.1, Some(u32::MAX / 2 + 1));
+    assert_eq!(channels.2, Some(0));
+    assert_eq!(channels.3, Some(u32::MAX / 2 + 1));
+
+    layer_configure_on(&mut f, SHELL_LAYER, 3);
+    f.requests();
+
+    // Setting the same colour again sends nothing.
+    set_window_scrim(&mut f.app, win, Some(color));
+    f.turn();
+    assert!(f.requests().is_empty());
+
+    // Clearing while shown sends zero alpha and commits straight away.
+    set_window_scrim(&mut f.app, win, None);
+    f.turn();
+    let reqs = f.requests();
+    let shape: Vec<_> = reqs.iter().map(|r| (r.sender.0, r.opcode)).collect();
+    assert_eq!(
+        shape,
+        vec![(SHELL_SURFACE, SET_SCRIM), (SHELL_WL_SURFACE, op::COMMIT)]
+    );
+    let mut a = reqs[0].reader();
+    assert_eq!(
+        (a.uint(), a.uint(), a.uint(), a.uint()),
+        (Some(0), Some(0), Some(0), Some(0))
+    );
+}
+
+#[test]
+fn scrim_while_hidden_waits_for_the_show_commit() {
+    let Some((_gpu, mut f)) = fake_with(SHELL_GLOBALS) else {
+        return;
+    };
+    let win = drawn_shell_layer(&mut f);
+    set_hidden(&mut f, win, true);
+    f.requests();
+
+    set_window_scrim(&mut f.app, win, Some(Color::rgba(0.0, 0.0, 0.0, 0.85)));
+    f.turn();
+    let reqs = f.requests();
+    let shape: Vec<_> = reqs.iter().map(|r| (r.sender.0, r.opcode)).collect();
+    assert_eq!(
+        shape,
+        vec![(SHELL_SURFACE, SET_SCRIM)],
+        "no premature commit while hidden: {reqs:?}"
     );
 }
 
@@ -1167,6 +1242,93 @@ fn hidden_before_spawn_starts_flagged_and_its_show_clears_the_flag() {
     );
     let show = sent(&reqs, SHELL_SURFACE, SET_HIDDEN).next().unwrap();
     assert_eq!(show.reader().uint(), Some(0));
+}
+
+/// Hidden in place, configures and scale changes allocate no DMABUF slots:
+/// slots are allocated (or resized) only when the window is shown.
+#[test]
+fn a_hidden_window_defers_dmabuf_slots_until_shown() {
+    let Some((_gpu, mut f)) = fake_with(SHELL_GLOBALS) else {
+        return;
+    };
+    let root = f.app.root();
+    let win = f
+        .app
+        .spawn_with(
+            root,
+            window().layout(LayoutStyle::default().column()),
+            (layer_role(),),
+        )
+        .id();
+    set_hidden(&mut f, win, true);
+    f.app.tick();
+    f.turn();
+    f.requests();
+
+    // Initial configure, scale change, and resize while hidden: no DMABUFs.
+    layer_configure_on(&mut f, SHELL_LAYER, 3);
+    f.send(SHELL_WL_SURFACE, ev::PREFERRED_SCALE, |w| w.int(2));
+    f.send(SHELL_LAYER, ev::LAYER_CONFIGURE, |w| {
+        w.uint(4);
+        w.uint(400);
+        w.uint(200);
+    });
+    f.turn();
+    f.app.tick();
+    f.turn();
+    let reqs = f.requests();
+    assert_eq!(
+        sent(&reqs, DMABUF, op::CREATE_PARAMS).count(),
+        0,
+        "no DMABUFs allocated while hidden: {reqs:?}"
+    );
+
+    // Showing allocates slots once, at the settled size and scale, and draws.
+    set_hidden(&mut f, win, false);
+    f.app.tick();
+    f.turn();
+    let reqs = f.requests();
+    assert_eq!(
+        sent(&reqs, DMABUF, op::CREATE_PARAMS).count(),
+        BUFFERS,
+        "allocated once on show: {reqs:?}"
+    );
+    assert!(
+        sent(&reqs, SHELL_WL_SURFACE, op::ATTACH).next().is_some(),
+        "drawn on show: {reqs:?}"
+    );
+
+    // Hiding again and resizing while hidden allocates nothing until shown.
+    set_hidden(&mut f, win, true);
+    f.requests();
+    f.send(SHELL_LAYER, ev::LAYER_CONFIGURE, |w| {
+        w.uint(5);
+        w.uint(400);
+        w.uint(120);
+    });
+    f.turn();
+    f.app.tick();
+    f.turn();
+    let reqs = f.requests();
+    assert_eq!(
+        sent(&reqs, DMABUF, op::CREATE_PARAMS).count(),
+        0,
+        "no DMABUF reallocation on resize while hidden: {reqs:?}"
+    );
+
+    set_hidden(&mut f, win, false);
+    f.app.tick();
+    f.turn();
+    let reqs = f.requests();
+    assert_eq!(
+        sent(&reqs, DMABUF, op::CREATE_PARAMS).count(),
+        BUFFERS,
+        "reallocated once on re-show: {reqs:?}"
+    );
+    assert!(
+        sent(&reqs, SHELL_WL_SURFACE, op::ATTACH).next().is_some(),
+        "redrawn at new size on re-show: {reqs:?}"
+    );
 }
 
 /// Hidden in place, layer state goes at once: the compositor keeps it and

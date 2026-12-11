@@ -891,3 +891,30 @@ fn set_scrim_turns_it_on_and_off() {
     with_sheet(&mut app, h, |c| c.set_scrim(false));
     assert_eq!(sheet_paint(&app, h), Paint::None);
 }
+
+#[test]
+fn open_recovers_after_interrupted_drag() {
+    let (mut app, win, _, h) = hosted(bottom_sheet().scrim(true));
+    let rest = surface_rect(&app, h);
+    let at = grip_centre(&app, h);
+    press_and_move(
+        &mut app,
+        win,
+        at.x,
+        &timed(at, &[at.y + 20.0, at.y + 80.0], 1_000),
+    );
+    assert!(sheet(&app, h).is_dragging());
+    assert!(surface_rect(&app, h).y() > rest.y());
+
+    with_sheet(&mut app, h, |c| c.open());
+    assert!(!sheet(&app, h).is_dragging());
+    assert_eq!(surface_rect(&app, h), rest);
+}
+
+#[test]
+fn open_sheet_sets_block_input_and_close_clears_it() {
+    let (mut app, _, _, h) = hosted(bottom_sheet().scrim(true));
+    assert!(app.component::<interactivity::BlockInput>(h).unwrap().0);
+    with_sheet(&mut app, h, |c| c.close());
+    assert!(!app.component::<interactivity::BlockInput>(h).unwrap().0);
+}

@@ -774,6 +774,10 @@ pub trait InputContext {
     /// Recolour the caret, e.g. to the error colour while the field's
     /// text was refused. Shown at once if the field is focused.
     fn set_caret_color(&mut self, color: Color);
+
+    /// Recolour the input text, e.g. on a theme change. Respects the
+    /// disabled opacity while disabled.
+    fn set_color(&mut self, color: Color);
 }
 
 impl InputContext for Context<'_, Input> {
@@ -805,6 +809,23 @@ impl InputContext for Context<'_, Input> {
         }
         self.me().caret_color = color;
         sync(self);
+    }
+
+    fn set_color(&mut self, color: Color) {
+        if self.me().color == color {
+            return;
+        }
+        let (content, disabled) = {
+            let me = self.me();
+            me.color = color;
+            (me.content, me.disabled)
+        };
+        let shown = if disabled {
+            color.with_alpha(color.a * DISABLED_OPACITY)
+        } else {
+            color
+        };
+        self.at(content).unwrap().set_color(shown);
     }
 
     fn set_disabled(&mut self, disabled: bool) {

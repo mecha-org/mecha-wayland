@@ -272,6 +272,47 @@ fn emit_reaches_only_the_named_nodes_in_order() {
     assert_eq!(take_log(), ["c target_is_me=false", "a target_is_me=false"]);
 }
 
+/// Stops every `Inc` that reaches it.
+struct Stopper;
+impl Build for Stopper {
+    type Widget = Stopper;
+}
+impl Widget for Stopper {
+    type Builder = Stopper;
+    fn build(b: Stopper, me: Handle<Self>, s: &mut Spawner<'_, Self>) -> Self {
+        s.on::<Inc>(me, |ctx, _| {
+            log("stopper");
+            ctx.stop_propagation();
+        });
+        b
+    }
+}
+
+#[test]
+fn stop_propagation_skips_the_later_targets_only() {
+    let mut app = App::new();
+    let a = app.spawn(app.root(), CounterBuilder);
+    let c = app.spawn(app.root(), CounterBuilder);
+    let stopper = app.spawn(app.root(), Stopper);
+    app.spawn(
+        app.root(),
+        WatcherBuilder {
+            target: stopper.id(),
+            tag: "same target",
+        },
+    );
+
+    app.emit(Inc, [c.id(), stopper.id(), a.id()]);
+    app.flush();
+    assert_eq!((count(&app, c), count(&app, a)), (1, 0));
+    assert_eq!(take_log(), ["stopper", "same target target_is_me=false"]);
+
+    // The next event starts unstopped.
+    app.emit(Inc, [a.id()]);
+    app.flush();
+    assert_eq!(count(&app, a), 1);
+}
+
 #[test]
 fn emit_all_is_queued_and_visits_the_root_then_descendants_in_tree_order() {
     let mut app = App::new();

@@ -12,7 +12,6 @@ use paint::prelude::*;
 use render::prelude::*;
 use scroll::ScrollClock;
 use scroll::prelude::*;
-use widgets::prelude::*;
 use window::prelude::*;
 
 /// How far the clock moves per answered frame.
@@ -50,6 +49,21 @@ fn log_cancelled(app: &mut App, e: &Emitted<PressCancelled>) {
 }
 fn log_claimed(app: &mut App, e: &ContactClaimed) {
     app.resource_mut::<Log>().claims.push(e.by);
+}
+
+/// A tappable row: a button with a click handler, as an app's would be.
+struct Row(LayoutStyle);
+impl Build for Row {
+    type Widget = Row;
+}
+impl Widget for Row {
+    type Builder = Row;
+    fn build(b: Row, me: Handle<Self>, s: &mut Spawner<'_, Self>) -> Self {
+        *s.component_mut::<LayoutStyle>(me).unwrap() = b.0.clone();
+        s.on::<Press>(me, |_, _| {});
+        s.on::<Clicked>(me, |_, _| {});
+        b
+    }
 }
 
 struct Fixture {
@@ -96,15 +110,13 @@ fn fixture_with(n: usize, axis: Axis, overscroll: Overscroll) -> Fixture {
     );
     let rows = (0..n)
         .map(|_| {
-            let row = match axis {
-                Axis::Vertical => button().height(px(50.0)),
-                Axis::Horizontal => button().style(
-                    LayoutStyle::default()
-                        .size(px(50.0), percent(100.0))
-                        .shrink(0.0),
-                ),
+            let style = match axis {
+                Axis::Vertical => LayoutStyle::default().height(px(50.0)),
+                Axis::Horizontal => LayoutStyle::default()
+                    .size(px(50.0), percent(100.0))
+                    .shrink(0.0),
             };
-            app.spawn(list, row).id()
+            app.spawn(list, Row(style)).id()
         })
         .collect();
     app.tick();

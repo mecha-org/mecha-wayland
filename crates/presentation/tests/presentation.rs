@@ -2924,7 +2924,7 @@ fn a_touch_down_and_up_over_a_leaf_fires_press_release_and_clicked() {
     let Some((_gpu, mut f)) = fake() else { return };
     let win = spawn(&mut f, LayoutStyle::default().column());
 
-    // Listens for presses, so a touch stops at it.
+    // A control: listens for presses and clicks, so a touch stops at it.
     struct Leaf;
     impl Build for Leaf {
         type Widget = Leaf;
@@ -2933,6 +2933,7 @@ fn a_touch_down_and_up_over_a_leaf_fires_press_release_and_clicked() {
         type Builder = Leaf;
         fn build(b: Leaf, me: Handle<Self>, s: &mut Spawner<'_, Self>) -> Self {
             s.on::<Press>(me, |_, _| {});
+            s.on::<Clicked>(me, |_, _| {});
             b
         }
     }

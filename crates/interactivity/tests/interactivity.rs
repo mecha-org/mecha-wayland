@@ -73,7 +73,7 @@ fn every_event_carries_its_contact_and_position_and_reaches_its_target() {
 
 // ── fixtures for the dispatch tests ────────────────────────────────────
 
-/// Listens for presses, so contacts stop at it.
+/// A control: listens for presses and clicks, so contacts stop at it.
 struct Leaf;
 impl Build for Leaf {
     type Widget = Leaf;
@@ -82,6 +82,7 @@ impl Widget for Leaf {
     type Builder = Leaf;
     fn build(b: Leaf, me: Handle<Self>, s: &mut Spawner<'_, Self>) -> Self {
         s.on::<Press>(me, |_, _| {});
+        s.on::<Clicked>(me, |_, _| {});
         b
     }
 }
@@ -352,7 +353,7 @@ fn press_then_release_at_the_same_spot_fires_press_release_clicked_on_the_same_s
     app.signal(released(win, ContactId::Mouse, p));
     app.flush();
     assert_eq!(take_release(), expected);
-    assert_eq!(take_clicked(), expected);
+    assert_eq!(take_clicked(), vec![button.id()], "the innermost listener");
     assert!(!app.resource::<Contacts>().is_pressed(ContactId::Mouse));
 }
 
@@ -415,7 +416,7 @@ fn a_capture_survives_moving_off_the_node_before_release() {
         expected,
         "release still targets the pressed set, not a fresh hit test"
     );
-    assert_eq!(take_clicked(), expected);
+    assert_eq!(take_clicked(), vec![button.id()], "the innermost listener");
 }
 
 #[test]
@@ -461,7 +462,7 @@ fn a_touchs_release_tears_down_its_state_but_the_mouse_keeps_hovering() {
     assert_eq!(take_enter(), expected);
     assert_eq!(take_press(), expected);
     assert_eq!(take_release(), expected);
-    assert_eq!(take_clicked(), expected);
+    assert_eq!(take_clicked(), vec![button.id()], "the innermost listener");
     assert_eq!(
         take_exit(),
         expected,
@@ -637,8 +638,8 @@ fn touch_release_teardown_exits_the_current_hit_set_while_release_and_clicked_us
     );
     assert_eq!(
         take_clicked(),
-        captured,
-        "Clicked also dispatches to .captured"
+        vec![button.id()],
+        "Clicked goes to .captured's innermost listener"
     );
     assert_eq!(
         take_exit(),
@@ -724,6 +725,7 @@ impl Widget for Claimer {
     type Builder = Claimer;
     fn build(b: Claimer, me: Handle<Self>, s: &mut Spawner<'_, Self>) -> Self {
         s.on::<Press>(me, |ctx, e| ctx.me().start = Some(e.position));
+        s.on::<Clicked>(me, |_, _| {});
         s.on::<PressMoved>(me, |ctx, e| {
             let Some(start) = ctx.me().start else {
                 return;
@@ -946,6 +948,7 @@ impl Widget for Holder {
     type Builder = Holder;
     fn build(b: Holder, me: Handle<Self>, s: &mut Spawner<'_, Self>) -> Self {
         s.on::<Press>(me, |ctx, e| ctx.me().start = Some(e.position));
+        s.on::<Clicked>(me, |_, _| {});
         s.on::<PressMoved>(me, |ctx, e| {
             if ctx
                 .me()

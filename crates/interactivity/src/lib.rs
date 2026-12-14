@@ -46,9 +46,10 @@
 //!   (with a final `Exit` for whatever it is over at that point), since a
 //!   finger has no idle position to keep hovering at. A `Mouse` contact's
 //!   state persists across `Released` and keeps hovering.
-//! - [`Clicked`] fires unconditionally alongside `Release`: there is
-//!   no check that the contact is still within the captured set's bounds
-//!   at release time.
+//! - [`Clicked`] fires alongside `Release`, but only at the innermost
+//!   captured node that listens for it: a button inside a tappable card
+//!   handles its own click. There is no check that the contact is still
+//!   within the captured set's bounds at release time.
 //! - Every [`ContactInput`] carries the Wayland event's millisecond
 //!   `time`; [`Press`], [`PressMoved`] and [`Release`] pass it on
 //!   unchanged. It wraps at

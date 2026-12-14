@@ -239,13 +239,16 @@ fn on_released(app: &mut App, input: &ContactInput) {
                 },
                 &captured[..],
             );
-            app.emit(
-                Clicked {
-                    contact: input.contact,
-                    position: input.position,
-                },
-                &captured[..],
-            );
+            // The innermost listener handles the click; its ancestors don't.
+            if let Some(&target) = captured.iter().find(|&&id| app.listens::<Clicked>(id)) {
+                app.emit(
+                    Clicked {
+                        contact: input.contact,
+                        position: input.position,
+                    },
+                    target,
+                );
+            }
         }
     }
     if let ContactId::Touch(_) = input.contact {

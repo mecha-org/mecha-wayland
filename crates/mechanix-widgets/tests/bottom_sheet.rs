@@ -910,11 +910,3 @@ fn open_recovers_after_interrupted_drag() {
     assert!(!sheet(&app, h).is_dragging());
     assert_eq!(surface_rect(&app, h), rest);
 }
-
-#[test]
-fn open_sheet_sets_block_input_and_close_clears_it() {
-    let (mut app, _, _, h) = hosted(bottom_sheet().scrim(true));
-    assert!(app.component::<interactivity::BlockInput>(h).unwrap().0);
-    with_sheet(&mut app, h, |c| c.close());
-    assert!(!app.component::<interactivity::BlockInput>(h).unwrap().0);
-}

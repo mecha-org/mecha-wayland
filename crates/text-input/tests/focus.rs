@@ -242,7 +242,8 @@ fn programmatic_focus_move_blurs_the_previous_field() {
         .app
         .spawn(
             ui.win,
-            input(ui.font).style(LayoutStyle::default().size(px(180.0), px(40.0))),
+            // Below the first field, so the press below hits that one.
+            input(ui.font).style(at(0.0, 50.0, 180.0, 40.0)),
         )
         .id();
     ui.f.app.tick();

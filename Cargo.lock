@@ -434,6 +434,7 @@ dependencies = [
  "app",
  "geometry",
  "layout",
+ "paint",
  "smallvec",
  "window",
 ]

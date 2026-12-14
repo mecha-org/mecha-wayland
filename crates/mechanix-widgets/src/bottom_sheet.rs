@@ -3,7 +3,7 @@ use crate::text::{Text, TextContextExt, text};
 use app::{Build, Context, Event, Handle, Spawner, Widget};
 use geometry::{Insets, Rect};
 use interactivity::{
-    BlockInput, Clicked, ContactId, ContextClaim, Press, PressCancelled, PressMoved, Release,
+    Clicked, ContactId, ContextClaim, Press, PressCancelled, PressMoved, Release,
 };
 use layout::{Align, ComputedLayout, Justify, LayoutStyle, StyleContext, Val, auto, percent, px};
 use paint::{Paint, Quad};
@@ -436,19 +436,12 @@ impl Widget for BottomSheet {
         if b.scrim {
             *s.component_mut::<Paint>(me).unwrap() = Paint::Quad(Quad::new(scrim_color(&style, s)));
         }
-        if let Some(mut blk) = s.component_mut::<BlockInput>(me) {
-            blk.0 = b.scrim;
-        }
-
         let surface = s.spawn(
             me,
             div()
                 .style(surface_style(b.size, Position::Rest))
                 .background(b.overrides.background(&style).resolve(s)),
         );
-        if let Some(mut blk) = s.component_mut::<BlockInput>(surface) {
-            blk.0 = true;
-        }
         let grip = s.spawn(surface, div().style(grip_style(&style, b.handle)));
         let handle = s.spawn(
             grip,
@@ -625,10 +618,9 @@ fn scrim_color(style: &BottomSheetStyle, reader: &impl ThemeReader) -> geometry:
 }
 
 fn sync_scrim(ctx: &mut Context<'_, BottomSheet>) {
-    let (open, show, style, surface) = {
+    let (show, style) = {
         let me = ctx.me();
-        let open = me.position != Position::Closed;
-        (open, me.scrim && open, me.style, me.surface)
+        (me.scrim && me.position != Position::Closed, me.style)
     };
     let paint = if show {
         Paint::Quad(Quad::new(scrim_color(&style, ctx)))
@@ -637,14 +629,6 @@ fn sync_scrim(ctx: &mut Context<'_, BottomSheet>) {
     };
     if let Some(mut p) = ctx.component_mut::<Paint>() {
         *p = paint;
-    }
-    if let Some(mut blk) = ctx.component_mut::<BlockInput>() {
-        blk.0 = show;
-    }
-    if let Some(mut c) = ctx.at(surface)
-        && let Some(mut blk) = c.component_mut::<BlockInput>()
-    {
-        blk.0 = open;
     }
 }
 

@@ -260,6 +260,12 @@ impl App {
         self.tree().is_live(id)
     }
 
+    /// Whether `id` is live and has a handler for `E`.
+    pub fn listens<E: Event>(&self, id: impl Into<NodeId>) -> bool {
+        let id = id.into();
+        self.is_live(id) && self.handlers.has::<E>(id.slot())
+    }
+
     /// `None` if `id` is stale. The root's parent is the root.
     pub fn parent(&self, id: impl Into<NodeId>) -> Option<NodeId> {
         self.tree().parent(id)

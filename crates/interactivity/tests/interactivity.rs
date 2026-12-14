@@ -73,13 +73,15 @@ fn every_event_carries_its_contact_and_position_and_reaches_its_target() {
 
 // ── fixtures for the dispatch tests ────────────────────────────────────
 
+/// Listens for presses, so contacts stop at it.
 struct Leaf;
 impl Build for Leaf {
     type Widget = Leaf;
 }
 impl Widget for Leaf {
     type Builder = Leaf;
-    fn build(b: Leaf, _: Handle<Self>, _: &mut Spawner<'_, Self>) -> Self {
+    fn build(b: Leaf, me: Handle<Self>, s: &mut Spawner<'_, Self>) -> Self {
+        s.on::<Press>(me, |_, _| {});
         b
     }
 }
@@ -175,6 +177,7 @@ fn app() -> App {
     let mut app = App::new();
     app.add_module(LayoutModule)
         .add_module(WindowModule)
+        .add_module(paint::PaintModule)
         .add_module(InteractivityModule)
         .system(log_enter)
         .system(log_exit)
@@ -1130,9 +1133,8 @@ fn a_cover_over_a_focusable_does_not_keep_the_focus_from_it() {
     let win = app.spawn(app.root(), a_window());
     let list = app.spawn_with(win, Leaf, (at(20.0, 20.0, 40.0, 40.0),));
     *app.component_mut::<Focusable>(list).unwrap() = Focusable(true);
-    // Spawned later, so in front, as a container's fade is: the press
-    // goes to both, and the list takes the focus.
-    app.spawn_with(win, Leaf, (at(0.0, 0.0, 100.0, 100.0),));
+    // In front, like a container's fade, but passing input through.
+    app.spawn_with(win, Leaf, (at(0.0, 0.0, 100.0, 100.0), PassInput(true)));
     app.tick();
 
     tap(&mut app, win, Point::new(30.0, 30.0));

@@ -1,30 +1,26 @@
-//! The hit test: every node under a window whose `ComputedLayout` contains a
-//! position, in dispatch order.
+//! The hit test: which nodes a contact at a position goes to, in dispatch
+//! order.
 
 use app::{App, Component, NodeId};
 use geometry::{Point, Rect};
 use layout::{ComputedLayout, Viewport};
+use paint::Paint;
 
 use crate::contacts::HitSet;
+use crate::events::{Clicked, Enter, Exit, Press, PressCancelled, PressMoved, Release};
+use crate::keyboard::Focusable;
 
-/// When `true` on a node whose hit rect contains the contact, nodes painted
-/// behind it (earlier siblings and their subtrees) are excluded from the hit
-/// set. Its own descendants and ancestors still receive hits as usual.
-///
-/// Use on in-window modal overlays (scrims, sheets, popups) so taps and focus
-/// presses cannot leak through to controls underneath.
+/// When `true`, contacts pass through the node even if it draws, e.g. a
+/// fade over usable content.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct BlockInput(pub bool);
-impl Component for BlockInput {}
+pub struct PassInput(pub bool);
+impl Component for PassInput {}
 
-/// Every node under `window` (`window` included) whose `ComputedLayout.rect`
-/// contains `position`, in frontmost-first dispatch order.
-///
-/// A preorder walk collects matches in paint order (back to front), then
-/// reverses the list so it lines up with `render`'s rule that a later
-/// preorder index paints nearer. Any matching node with [`BlockInput`]`(true)`
-/// discards earlier matches other than its own matching ancestors, stopping
-/// hits (and `Focusable` presses) from passing through to siblings behind it.
+/// The frontmost node under `window` whose `ComputedLayout.rect` contains
+/// `position` and that [`takes_input`], then its ancestors under
+/// `position`, the window last. Nodes behind it get nothing. With no such
+/// node, the window alone. A later preorder index paints nearer, as in
+/// `render`.
 ///
 /// The walk carries, per node, the shift and clip its ancestors'
 /// `Viewport`s impose: the node's rect is moved by `-shift` before the
@@ -50,6 +46,24 @@ pub(crate) fn hit_test(app: &App, window: NodeId, position: Point) -> HitSet {
     matches
 }
 
+/// Whether a contact stops at `id`: it draws, is focusable or has a
+/// contact handler, and isn't [`PassInput`].
+fn takes_input(app: &App, id: NodeId) -> bool {
+    if app.component::<PassInput>(id).is_some_and(|p| p.0) {
+        return false;
+    }
+    app.component::<Paint>(id)
+        .is_some_and(|p| !p.is_invisible())
+        || app.component::<Focusable>(id).is_some_and(|f| f.0)
+        || app.listens::<Press>(id)
+        || app.listens::<Release>(id)
+        || app.listens::<Clicked>(id)
+        || app.listens::<PressMoved>(id)
+        || app.listens::<PressCancelled>(id)
+        || app.listens::<Enter>(id)
+        || app.listens::<Exit>(id)
+}
+
 fn walk(
     app: &App,
     id: NodeId,
@@ -69,11 +83,13 @@ fn walk(
     };
     let inside = rect.contains(position) && clip.is_none_or(|c| c.contains(position));
     if inside {
-        if app.component::<BlockInput>(id).is_some_and(|b| b.0) {
+        // The last match is frontmost. The window (no ancestors) always
+        // matches, as the fallback.
+        if ancestors.is_empty() || takes_input(app, id) {
             matches.clear();
             matches.extend_from_slice(ancestors);
+            matches.push(id);
         }
-        matches.push(id);
         ancestors.push(id);
     }
     let (shift, clip) = match app.component::<Viewport>(id) {
@@ -109,8 +125,9 @@ fn intersect(a: Rect, b: Rect) -> Rect {
 #[cfg(test)]
 mod tests {
     use app::prelude::*;
-    use geometry::Insets;
+    use geometry::{Color, Insets};
     use layout::prelude::*;
+    use paint::{PaintModule, Quad};
     use window::prelude::*;
 
     use super::*;
@@ -126,12 +143,32 @@ mod tests {
         }
     }
 
+    /// Draws nothing, but listens for presses.
+    struct Listener;
+    impl Build for Listener {
+        type Widget = Listener;
+    }
+    impl Widget for Listener {
+        type Builder = Listener;
+        fn build(b: Listener, me: Handle<Self>, s: &mut Spawner<'_, Self>) -> Self {
+            s.on::<Press>(me, |_, _| {});
+            b
+        }
+    }
+
     fn app() -> App {
         let mut app = App::new();
         app.add_module(LayoutModule)
             .add_module(WindowModule)
-            .register_component::<BlockInput>();
+            .add_module(PaintModule)
+            .register_component::<PassInput>()
+            .register_component::<Focusable>();
         app
+    }
+
+    /// A visible paint.
+    fn solid() -> Paint {
+        Paint::Quad(Quad::new(Color::WHITE))
     }
 
     /// An absolutely positioned box at `(x, y)`, `w` by `h`, relative to
@@ -152,11 +189,11 @@ mod tests {
             app.root(),
             window().layout(LayoutStyle::default().size(px(200.0), px(200.0))),
         );
-        let card = app.spawn_with(win, Leaf, (at(20.0, 20.0, 120.0, 120.0),));
+        let card = app.spawn_with(win, Leaf, (at(20.0, 20.0, 120.0, 120.0), solid()));
         let button = app.spawn_with(
             card,
             Leaf,
-            (LayoutStyle::default().size(px(40.0), px(40.0)),),
+            (LayoutStyle::default().size(px(40.0), px(40.0)), solid()),
         );
         app.tick();
         (app, win.id(), card.id(), button.id())
@@ -269,7 +306,7 @@ mod tests {
             .spawn_with(
                 button,
                 Leaf,
-                (LayoutStyle::default().size(px(10.0), px(10.0)),),
+                (LayoutStyle::default().size(px(10.0), px(10.0)), solid()),
             )
             .id();
         app.tick();
@@ -296,60 +333,93 @@ mod tests {
         );
     }
 
-    #[test]
-    fn block_input_stops_hits_from_reaching_earlier_siblings() {
-        let mut app = App::new();
-        app.add_module(LayoutModule)
-            .add_module(WindowModule)
-            .add_module(crate::InteractivityModule);
+    /// A 200x200 window holding a full-size node that draws, `behind`, and
+    /// over it a full-size `overlay` spawned by `spawn` with a 100x100
+    /// child that draws.
+    fn layered(
+        spawn: impl FnOnce(&mut App, NodeId, LayoutStyle) -> NodeId,
+    ) -> (App, NodeId, NodeId, NodeId, NodeId) {
+        let mut app = app();
         let win = app
             .spawn(
                 app.root(),
                 window().layout(LayoutStyle::default().size(px(200.0), px(200.0))),
             )
             .id();
-        let behind = app
-            .spawn_with(
-                win,
-                Leaf,
-                (LayoutStyle::default().absolute().size(px(200.0), px(200.0)),),
-            )
-            .id();
-        let overlay = app
-            .spawn_with(
-                win,
-                Leaf,
-                (
-                    LayoutStyle::default().absolute().size(px(200.0), px(200.0)),
-                    BlockInput(true),
-                ),
-            )
-            .id();
+        let full = LayoutStyle::default().absolute().size(px(200.0), px(200.0));
+        let behind = app.spawn_with(win, Leaf, (full.clone(), solid())).id();
+        let overlay = spawn(&mut app, win, full);
         let child = app
             .spawn_with(
                 overlay,
                 Leaf,
-                (LayoutStyle::default().size(px(100.0), px(100.0)),),
+                (LayoutStyle::default().size(px(100.0), px(100.0)), solid()),
             )
             .id();
         app.tick();
+        (app, win, behind, overlay, child)
+    }
 
+    #[test]
+    fn what_is_behind_the_node_that_takes_it_gets_nothing() {
+        let (app, win, _, overlay, child) =
+            layered(|app, win, full| app.spawn_with(win, Leaf, (full, solid())).id());
         assert_eq!(
             hit_test(&app, win, Point::new(50.0, 50.0)).into_vec(),
             vec![child, overlay, win],
-            "overlay blocks earlier sibling while keeping its own descendants and ancestors"
         );
         assert_eq!(
             hit_test(&app, win, Point::new(150.0, 150.0)).into_vec(),
             vec![overlay, win],
-            "scrim area blocks earlier sibling too"
         );
+    }
 
-        app.component_mut::<BlockInput>(overlay).unwrap().0 = false;
+    #[test]
+    fn a_node_that_neither_draws_nor_listens_is_passed_through() {
+        let (app, win, behind, overlay, child) =
+            layered(|app, win, full| app.spawn_with(win, Leaf, (full,)).id());
         assert_eq!(
             hit_test(&app, win, Point::new(150.0, 150.0)).into_vec(),
-            vec![overlay, behind, win],
-            "BlockInput(false) passes hits through"
+            vec![behind, win],
+        );
+        assert_eq!(
+            hit_test(&app, win, Point::new(50.0, 50.0)).into_vec(),
+            vec![child, overlay, win],
+            "its child takes it, and it still gets it as an ancestor"
+        );
+    }
+
+    #[test]
+    fn a_node_that_listens_takes_it_without_drawing() {
+        let (app, win, _, overlay, _) =
+            layered(|app, win, full| app.spawn_with(win, Listener, (full,)).id());
+        assert_eq!(
+            hit_test(&app, win, Point::new(150.0, 150.0)).into_vec(),
+            vec![overlay, win],
+        );
+    }
+
+    #[test]
+    fn pass_input_lets_a_node_draw_without_taking_it() {
+        let (app, win, behind, _, _) = layered(|app, win, full| {
+            app.spawn_with(win, Leaf, (full, solid(), PassInput(true)))
+                .id()
+        });
+        assert_eq!(
+            hit_test(&app, win, Point::new(150.0, 150.0)).into_vec(),
+            vec![behind, win],
+        );
+    }
+
+    #[test]
+    fn an_invisible_paint_does_not_take_it() {
+        let (app, win, behind, _, _) = layered(|app, win, full| {
+            let clear = Paint::Quad(Quad::new(Color::rgba(0.0, 0.0, 0.0, 0.0)));
+            app.spawn_with(win, Leaf, (full, clear)).id()
+        });
+        assert_eq!(
+            hit_test(&app, win, Point::new(150.0, 150.0)).into_vec(),
+            vec![behind, win],
         );
     }
 }

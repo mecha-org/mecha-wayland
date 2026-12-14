@@ -96,6 +96,15 @@ impl HandlerColumns {
             .expect("a column holds its event type")
     }
 
+    /// Whether the node in `slot` has a handler for `E`.
+    pub fn has<E: Event>(&self, slot: u64) -> bool {
+        self.columns
+            .get(&TypeId::of::<E>())
+            .and_then(|c| c.as_any().downcast_ref::<Store<Handlers<E>>>())
+            .and_then(|s| s.as_slice().get(slot as usize))
+            .is_some_and(|h| !h.0.is_empty())
+    }
+
     /// The column for `E` if any `on::<E>` ever ran.
     pub fn column_of<E: Event>(&mut self) -> Option<&mut Store<Handlers<E>>> {
         self.columns

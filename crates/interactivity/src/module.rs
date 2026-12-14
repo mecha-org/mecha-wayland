@@ -17,7 +17,7 @@ use crate::events::{
     Clicked, Enter, Exit, KeyPress, KeyRelease, KeyRepeat, Press, PressCancelled, PressMoved,
     Release,
 };
-use crate::hit_test::{BlockInput, hit_test};
+use crate::hit_test::{PassInput, hit_test};
 use crate::keyboard::{Focusable, KeyState, KeyboardFocus, KeyboardInput};
 
 /// `presentation` is trusted to know which surface an input came from; a
@@ -35,14 +35,14 @@ fn trusted_window(app: &App, window: NodeId) {
 /// `GrabPresses` and `Focusable` components, and the systems that turn a `ContactInput`
 /// into `Press`/`PressMoved`/`PressCancelled`/`Release`/`Enter`/`Exit`/
 /// `Clicked`, and a `KeyboardInput` into `KeyPress`/`KeyRepeat`/
-/// `KeyRelease`. Installs after `WindowModule`.
+/// `KeyRelease`. Installs after `WindowModule` and `PaintModule`.
 pub struct InteractivityModule;
 
 impl Module for InteractivityModule {
     fn install(self, app: &mut App) {
         app.init_resource::<Contacts>()
             .init_resource::<KeyboardFocus>()
-            .register_component::<BlockInput>()
+            .register_component::<PassInput>()
             .register_component::<GrabPresses>()
             .register_component::<Focusable>()
             .system(on_moved)

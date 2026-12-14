@@ -1,6 +1,5 @@
 //! Column views, the write guard, and the `Query` that fetches views.
 
-use std::any::{Any, TypeId};
 use std::cell::Cell;
 use std::marker::PhantomData;
 use std::ops::{Deref, DerefMut, Index};
@@ -272,12 +271,12 @@ pub trait Query: sealed::Sealed {
 }
 
 /// Where an element's data lives: a component column by number, or a
-/// resource entry by key.
+/// resource entry by slot.
 #[doc(hidden)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Place {
     Column(u32),
-    Resource(TypeId),
+    Resource(u32),
 }
 
 /// One element of a query. Only the tuple impls of [`Query`] use it.
@@ -324,7 +323,7 @@ enum Inner<'a> {
         slots: &'a Slots,
         col: Borrowed<'a, dyn AnyColumn + 'a>,
     },
-    Resource(Borrowed<'a, dyn Any>),
+    Resource(Borrowed<'a, Entry>),
 }
 
 impl<C: Component> sealed::Sealed for &C {}
@@ -413,18 +412,16 @@ impl<R: Resource> Element for Res<R> {
     type Out<'a> = &'a R;
 
     fn place(data: &Data<'_>) -> Place {
-        Place::Resource(data.resources.type_of::<R>())
+        Place::Resource(data.resources.slot_of::<R>())
     }
 
     fn view<'a>(fetched: Fetched<'a>) -> &'a R {
         let Inner::Resource(entry) = fetched.inner else {
             unreachable!("a resource element is fetched from an entry")
         };
-        &entry
-            .shared()
-            .downcast_ref::<Entry<R>>()
-            .expect("an entry holds its type")
-            .value
+        // `fetch_places` hands this element the entry at its own place,
+        // `slot_of::<R>()`.
+        entry.shared().downcast_ref::<R>()
     }
 
     type One<'a> = &'a R;
@@ -440,18 +437,16 @@ impl<R: Resource> Element for ResMut<R> {
     type Out<'a> = ResourceMut<'a, R>;
 
     fn place(data: &Data<'_>) -> Place {
-        Place::Resource(data.resources.type_of::<R>())
+        Place::Resource(data.resources.slot_of::<R>())
     }
 
     fn view<'a>(fetched: Fetched<'a>) -> ResourceMut<'a, R> {
         let Inner::Resource(Borrowed::Exclusive(erased)) = fetched.inner else {
             unreachable!("a `ResMut` element is always fetched exclusively from an entry")
         };
-        ResourceMut::new(
-            erased
-                .downcast_mut::<Entry<R>>()
-                .expect("an entry holds its type"),
-        )
+        // `fetch_places` hands this element the entry at its own place,
+        // `slot_of::<R>()`.
+        erased.downcast_mut::<R>()
     }
 
     type One<'a> = ResourceMut<'a, R>;
@@ -519,9 +514,10 @@ impl<R: Resource> Query for ResMut<R> {
 ///
 /// Columns: sort the column elements by column and split the store
 /// slice front to back, so every borrow is a disjoint sub-slice.
-/// Resources: one pass over the map, handing each entry to the one
-/// exclusive element that wants it, or sharing it among the elements
-/// that do. A few `TypeId` compares per resource; no unsafe either way.
+/// Resources: one pass over the entries in slot order, handing each
+/// entry to the one exclusive element that wants it, or sharing it among
+/// the elements that do. A few slot compares per resource; no unsafe
+/// either way.
 ///
 /// # Panics
 ///
@@ -597,9 +593,8 @@ fn fetch_places<'a, const N: usize>(
     }
 
     if want.iter().any(|(p, _)| matches!(p, Place::Resource(_))) {
-        for (type_id, entry) in resources.entries_mut() {
-            let place = Place::Resource(*type_id);
-            let erased: &'a mut dyn Any = &mut **entry;
+        for (slot, erased) in resources.entries_mut() {
+            let place = Place::Resource(slot);
             match (0..N).find(|&i| want[i].0 == place && want[i].1) {
                 Some(i) => {
                     out[i] = Some(Fetched {
@@ -607,7 +602,7 @@ fn fetch_places<'a, const N: usize>(
                     });
                 }
                 None => {
-                    let shared: &'a dyn Any = &*erased;
+                    let shared: &'a Entry = erased;
                     for i in (0..N).filter(|&i| want[i].0 == place) {
                         out[i] = Some(Fetched {
                             inner: Inner::Resource(Borrowed::Shared(shared)),

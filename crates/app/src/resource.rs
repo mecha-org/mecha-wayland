@@ -4,6 +4,7 @@
 
 use std::any::{TypeId, type_name};
 use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
 use std::ops::{Deref, DerefMut};
 use std::ptr::NonNull;
 
@@ -108,83 +109,90 @@ pub mod __private {
     }
 }
 
-/// One resource behind its slot: a boxed value of the slot's type, its
-/// drop, and whether it was written since the last drain.
+/// One slot of a store: empty, or a boxed value of the slot's type and
+/// whether it was written since the last drain. Two words, and empty is
+/// a null pointer, so a lookup checks presence on the load it derefs.
 ///
 /// The slot is the type proof. A slot number comes either from a
 /// [`SlotCell<R>`](__private::SlotCell), typed by and invariant in `R`,
 /// or from the store's map keyed by `TypeId::of::<R>()`; both draw from
 /// the one process-wide counter, so a slot number ever names one type.
 /// The typed accessors cast without a check; debug builds assert the
-/// `TypeId`.
+/// `TypeId`. The store frees the value: its drop sits in
+/// [`Resources::order`], beside the slot.
 pub(crate) struct Entry {
-    /// `Box::into_raw` of a `Box<R>`.
-    ptr: NonNull<u8>,
-    /// Frees `ptr` as the `Box<R>` it came from.
-    drop: unsafe fn(NonNull<u8>),
+    /// `Box::leak` of a `Box<R>` for the slot's `R`; `None` while the
+    /// store holds nothing here.
+    ptr: Option<NonNull<u8>>,
     changed: bool,
     #[cfg(debug_assertions)]
-    type_id: TypeId,
+    type_id: Option<TypeId>,
 }
+
+/// Frees a value pointer as the `Box<R>` it came from: `drop_box::<R>`.
+type DropFn = unsafe fn(NonNull<u8>);
 
 /// # Safety
 ///
-/// `ptr` is `Box::into_raw` of a `Box<R>`, not freed yet.
+/// `ptr` is `Box::leak` of a `Box<R>`, not freed yet.
 unsafe fn drop_box<R>(ptr: NonNull<u8>) {
     // SAFETY: the caller's contract: a live `Box<R>`, freed once.
     drop(unsafe { Box::from_raw(ptr.cast::<R>().as_ptr()) });
 }
 
 impl Entry {
-    fn new<R: Resource>(value: R, changed: bool) -> Self {
-        Self {
-            ptr: NonNull::from(Box::leak(Box::new(value))).cast(),
-            drop: drop_box::<R>,
-            changed,
-            #[cfg(debug_assertions)]
-            type_id: TypeId::of::<R>(),
-        }
+    const EMPTY: Self = Self {
+        ptr: None,
+        changed: false,
+        #[cfg(debug_assertions)]
+        type_id: None,
+    };
+
+    /// The value as an `R`.
+    ///
+    /// Precondition, which the type system does not check: the caller
+    /// found this entry at `R`'s slot (`slot_of::<R>()`) in a store. An
+    /// entry from any other slot is read as the wrong type; debug builds
+    /// catch it with a `TypeId` assert, release builds do not. Panics if
+    /// the entry is empty.
+    pub(crate) fn downcast_ref_unchecked<R: Resource>(&self) -> &R {
+        let ptr = self.occupied::<R>();
+        // SAFETY: this entry sits at `R`'s slot (the caller's
+        // precondition), and a slot number names one type for the life
+        // of the process: it comes from a `SlotCell<R>` (typed by and
+        // invariant in `R`) or from the map keyed by `TypeId::of::<R>()`,
+        // both numbered from one global counter. So `ptr` is a live
+        // `Box<R>`, borrowed shared with `self`.
+        unsafe { ptr.cast::<R>().as_ref() }
     }
 
-    /// The value as an `R`. The caller found this entry at `R`'s slot.
-    pub(crate) fn downcast_ref<R: Resource>(&self) -> &R {
-        #[cfg(debug_assertions)]
-        debug_assert_eq!(
-            self.type_id,
-            TypeId::of::<R>(),
-            "an entry holds its slot's type"
-        );
-        // SAFETY: this entry sits at `R`'s slot, and a slot number names
-        // one type for the life of the process: it comes from a
-        // `SlotCell<R>` (typed by and invariant in `R`) or from the map
-        // keyed by `TypeId::of::<R>()`, both numbered from one global
-        // counter. So `ptr` is a live `Box<R>`, borrowed shared with
-        // `self`.
-        unsafe { self.ptr.cast::<R>().as_ref() }
-    }
-
-    /// The write guard for the value as an `R`. The caller found this
-    /// entry at `R`'s slot.
-    pub(crate) fn downcast_mut<R: Resource>(&mut self) -> ResourceMut<'_, R> {
-        #[cfg(debug_assertions)]
-        debug_assert_eq!(
-            self.type_id,
-            TypeId::of::<R>(),
-            "an entry holds its slot's type"
-        );
-        // SAFETY: as in `downcast_ref`, `ptr` is a live `Box<R>`; the
-        // box is owned by this entry, so `&mut self` makes the borrow
+    /// The write guard for the value as an `R`.
+    ///
+    /// Precondition, as for [`Entry::downcast_ref_unchecked`]: the caller
+    /// found this entry at `R`'s slot. Panics if the entry is empty.
+    pub(crate) fn downcast_mut_unchecked<R: Resource>(&mut self) -> ResourceMut<'_, R> {
+        let ptr = self.occupied::<R>();
+        // SAFETY: as in `downcast_ref_unchecked`, `ptr` is a live
+        // `Box<R>`; the box is owned by this entry's store and reached
+        // only through this entry, so `&mut self` makes the borrow
         // exclusive, and it does not overlap `self.changed`.
-        let value = unsafe { self.ptr.cast::<R>().as_mut() };
+        let value = unsafe { ptr.cast::<R>().as_mut() };
         ResourceMut::new(value, &mut self.changed)
     }
-}
 
-impl Drop for Entry {
-    fn drop(&mut self) {
-        // SAFETY: `ptr` and `drop` were made together in `Entry::new`
-        // from one `Box<R>`, and an entry is dropped once.
-        unsafe { (self.drop)(self.ptr) }
+    /// The value pointer, after the debug check that it is an `R`.
+    #[inline(always)]
+    fn occupied<R: Resource>(&self) -> NonNull<u8> {
+        let Some(ptr) = self.ptr else {
+            not_inserted::<R>()
+        };
+        #[cfg(debug_assertions)]
+        debug_assert_eq!(
+            self.type_id,
+            Some(TypeId::of::<R>()),
+            "an entry holds its slot's type"
+        );
+        ptr
     }
 }
 
@@ -234,25 +242,49 @@ impl<R: Resource> DerefMut for ResourceMut<'_, R> {
     }
 }
 
+/// Hashes a `TypeId` by passing its bits through: a `TypeId` is already
+/// a hash of the type, and the map's keys are types, not input.
+#[derive(Default)]
+struct TypeIdHasher(u64);
+
+impl Hasher for TypeIdHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    /// `TypeId` hashes through `write_u64`; any other write folds bytes
+    /// in so the hasher stays correct if that changes.
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.0 = self.0.rotate_left(8) ^ u64::from(b);
+        }
+    }
+
+    fn write_u64(&mut self, n: u64) {
+        self.0 ^= n;
+    }
+}
+
 /// Every inserted resource, by slot. A derived type knows its slot from
 /// its own static; a generic type or a hand impl finds it through
 /// `generic`, a map this store owns. Either way one index into `entries`.
 pub(crate) struct Resources {
-    /// Indexed by slot; `None` where this store holds nothing. Slots are
+    /// Indexed by slot; empty where this store holds nothing. Slots are
     /// process-wide, so the vec grows to the highest slot it holds.
-    entries: Vec<Option<Entry>>,
+    entries: Vec<Entry>,
     /// Slots of types with no slot cell. Filled by `insert` and `init`
     /// from the same counter as the cells; reads only look up.
-    generic: HashMap<TypeId, u32>,
-    /// Slots in first-insertion order, for drop.
-    order: Vec<u32>,
+    generic: HashMap<TypeId, u32, BuildHasherDefault<TypeIdHasher>>,
+    /// Occupied slots in first-insertion order, each with the drop that
+    /// frees its value as the `Box<R>` it came from.
+    order: Vec<(u32, DropFn)>,
 }
 
 impl Resources {
     pub fn new() -> Self {
         Self {
             entries: Vec::new(),
-            generic: HashMap::new(),
+            generic: HashMap::default(),
             order: Vec::new(),
         }
     }
@@ -276,32 +308,44 @@ impl Resources {
         }
     }
 
-    /// Store a new entry at an empty `slot`.
-    fn put(&mut self, slot: u32, entry: Entry) {
+    /// Box `value` into the empty `slot`.
+    fn put<R: Resource>(&mut self, slot: u32, value: R, changed: bool) {
         let index = slot as usize;
         if self.entries.len() <= index {
-            self.entries.resize_with(index + 1, || None);
+            self.entries.resize_with(index + 1, || Entry::EMPTY);
         }
-        debug_assert!(self.entries[index].is_none(), "put into an empty slot");
-        self.entries[index] = Some(entry);
-        self.order.push(slot);
+        let entry = &mut self.entries[index];
+        debug_assert!(entry.ptr.is_none(), "put into an empty slot");
+        *entry = Entry {
+            ptr: Some(NonNull::from(Box::leak(Box::new(value))).cast()),
+            changed,
+            #[cfg(debug_assertions)]
+            type_id: Some(TypeId::of::<R>()),
+        };
+        self.order.push((slot, drop_box::<R>));
     }
 
     fn try_entry<R: Resource>(&self) -> Option<&Entry> {
         let slot = self.find::<R>()?;
-        self.entries.get(slot as usize)?.as_ref()
+        self.entries
+            .get(slot as usize)
+            .filter(|entry| entry.ptr.is_some())
     }
 
     /// Store `value`, flagged as changed, and return what was there.
     pub fn insert<R: Resource>(&mut self, value: R) -> Option<R> {
         let slot = self.assign::<R>();
-        match self.entries.get_mut(slot as usize).and_then(Option::as_mut) {
+        match self
+            .entries
+            .get_mut(slot as usize)
+            .filter(|entry| entry.ptr.is_some())
+        {
             Some(entry) => {
-                let mut guard = entry.downcast_mut::<R>();
+                let mut guard = entry.downcast_mut_unchecked::<R>();
                 Some(std::mem::replace(&mut *guard, value))
             }
             None => {
-                self.put(slot, Entry::new(value, true));
+                self.put(slot, value, true);
                 None
             }
         }
@@ -314,7 +358,7 @@ impl Resources {
             return false;
         }
         let slot = self.assign::<R>();
-        self.put(slot, Entry::new(R::default(), false));
+        self.put(slot, R::default(), false);
         true
     }
 
@@ -329,53 +373,92 @@ impl Resources {
     /// If `R` was never inserted: a setup bug, not a state.
     pub fn slot_of<R: Resource>(&self) -> u32 {
         match self.find::<R>() {
-            Some(slot) if self.entries.get(slot as usize).is_some_and(Option::is_some) => slot,
+            Some(slot)
+                if self
+                    .entries
+                    .get(slot as usize)
+                    .is_some_and(|entry| entry.ptr.is_some()) =>
+            {
+                slot
+            }
+            _ => not_inserted::<R>(),
+        }
+    }
+
+    /// `R`'s entry, empty or not. Panics if `R` has no slot in this store.
+    fn entry<R: Resource>(&self) -> &Entry {
+        self.find::<R>()
+            .and_then(|slot| self.entries.get(slot as usize))
+            .unwrap_or_else(|| not_inserted::<R>())
+    }
+
+    /// `R`'s entry, empty or not. Panics if `R` has no slot in this store.
+    fn entry_mut<R: Resource>(&mut self) -> &mut Entry {
+        match self.find::<R>() {
+            Some(slot) if (slot as usize) < self.entries.len() => &mut self.entries[slot as usize],
             _ => not_inserted::<R>(),
         }
     }
 
     /// Panics if `R` is not inserted.
-    fn entry<R: Resource>(&self) -> &Entry {
-        self.try_entry::<R>().unwrap_or_else(|| not_inserted::<R>())
-    }
-
-    /// Panics if `R` is not inserted.
-    fn entry_mut<R: Resource>(&mut self) -> &mut Entry {
-        let slot = self.slot_of::<R>();
-        self.entries[slot as usize]
-            .as_mut()
-            .expect("slot_of checked the entry")
-    }
-
-    /// Panics if `R` is not inserted.
     pub fn get<R: Resource>(&self) -> &R {
-        self.entry::<R>().downcast_ref()
+        self.entry::<R>().downcast_ref_unchecked()
     }
 
     /// Panics if `R` is not inserted.
     pub fn get_mut<R: Resource>(&mut self) -> ResourceMut<'_, R> {
-        self.entry_mut::<R>().downcast_mut()
+        self.entry_mut::<R>().downcast_mut_unchecked()
     }
 
     /// Whether `R` was written since its last drain. Panics if `R` is not
     /// inserted.
     pub fn is_changed<R: Resource>(&self) -> bool {
-        self.entry::<R>().changed
+        self.occupied_entry::<R>().changed
     }
 
     /// Clear the bit and return what it was. Panics if `R` is not
     /// inserted.
     pub fn take_changed<R: Resource>(&mut self) -> bool {
-        std::mem::take(&mut self.entry_mut::<R>().changed)
+        let slot = self.slot_of::<R>();
+        std::mem::take(&mut self.entries[slot as usize].changed)
     }
 
-    /// Every entry with its slot, in slot order, for a query that
-    /// borrows several at once.
+    /// Panics if `R` is not inserted.
+    fn occupied_entry<R: Resource>(&self) -> &Entry {
+        self.try_entry::<R>().unwrap_or_else(|| not_inserted::<R>())
+    }
+
+    /// Every occupied entry with its slot, in slot order, for a query
+    /// that borrows several at once.
     pub fn entries_mut(&mut self) -> impl Iterator<Item = (u32, &mut Entry)> {
         self.entries
             .iter_mut()
             .enumerate()
-            .filter_map(|(slot, entry)| Some((slot as u32, entry.as_mut()?)))
+            .filter(|(_, entry)| entry.ptr.is_some())
+            .map(|(slot, entry)| (slot as u32, entry))
+    }
+
+    /// Free every value, last inserted first. If a drop panics, the rest
+    /// are still freed while unwinding.
+    fn drop_values(&mut self) {
+        /// Frees the rest if the drop in flight unwinds.
+        struct Rest<'a>(&'a mut Resources);
+        impl Drop for Rest<'_> {
+            fn drop(&mut self) {
+                self.0.drop_values();
+            }
+        }
+
+        while let Some((slot, drop)) = self.order.pop() {
+            let entry = std::mem::replace(&mut self.entries[slot as usize], Entry::EMPTY);
+            let ptr = entry.ptr.expect("an ordered slot is occupied");
+            let rest = Rest(self);
+            // SAFETY: `ptr` and `drop` were made together in `put` from
+            // one `Box<R>`; the slot is emptied above and popped from
+            // `order`, so the box is freed once.
+            unsafe { drop(ptr) };
+            std::mem::forget(rest);
+        }
     }
 }
 
@@ -383,9 +466,7 @@ impl Resources {
 /// of scope. A replace keeps the first position.
 impl Drop for Resources {
     fn drop(&mut self) {
-        for &slot in self.order.iter().rev() {
-            self.entries[slot as usize] = None;
-        }
+        self.drop_values();
     }
 }
 
@@ -605,5 +686,26 @@ mod tests {
         assert_eq!(drops(), ["B"]);
         drop(rs);
         assert_eq!(drops(), ["B"]);
+    }
+
+    #[derive(Resource)]
+    struct Panics;
+    impl Drop for Panics {
+        fn drop(&mut self) {
+            DROPS.with_borrow_mut(|log| log.push("P"));
+            panic!("drop panics");
+        }
+    }
+
+    #[test]
+    fn a_panicking_drop_still_frees_the_rest() {
+        drops();
+        let mut rs = Resources::new();
+        rs.insert(DropA);
+        rs.insert(Panics);
+        rs.insert(DropC(Box::new(3)));
+        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(rs)));
+        assert!(caught.is_err());
+        assert_eq!(drops(), ["C", "P", "A"]);
     }
 }

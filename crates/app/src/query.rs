@@ -421,7 +421,7 @@ impl<R: Resource> Element for Res<R> {
         };
         // `fetch_places` hands this element the entry at its own place,
         // `slot_of::<R>()`.
-        entry.shared().downcast_ref::<R>()
+        entry.shared().downcast_ref_unchecked::<R>()
     }
 
     type One<'a> = &'a R;
@@ -446,7 +446,7 @@ impl<R: Resource> Element for ResMut<R> {
         };
         // `fetch_places` hands this element the entry at its own place,
         // `slot_of::<R>()`.
-        erased.downcast_mut::<R>()
+        erased.downcast_mut_unchecked::<R>()
     }
 
     type One<'a> = ResourceMut<'a, R>;

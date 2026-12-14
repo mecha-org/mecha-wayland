@@ -314,6 +314,28 @@ fn stop_propagation_skips_the_later_targets_only() {
 }
 
 #[test]
+fn emit_first_reaches_only_the_first_node_with_a_handler() {
+    let mut app = App::new();
+    let leaf = app.spawn(app.root(), Leaf);
+    let a = app.spawn(app.root(), CounterBuilder);
+    let b = app.spawn(app.root(), CounterBuilder);
+
+    app.emit_first(Inc, [leaf.id(), a.id(), b.id()]);
+    assert_eq!(count(&app, a), 0, "queued, not run");
+    app.flush();
+    assert_eq!(
+        (count(&app, a), count(&app, b)),
+        (1, 0),
+        "the leaf has none"
+    );
+
+    // No target with a handler: nothing runs.
+    app.emit_first(Inc, [leaf.id()]);
+    app.flush();
+    assert_eq!((count(&app, a), count(&app, b)), (1, 0));
+}
+
+#[test]
 fn emit_all_is_queued_and_visits_the_root_then_descendants_in_tree_order() {
     let mut app = App::new();
     let root = app.root();

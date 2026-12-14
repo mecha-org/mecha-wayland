@@ -62,10 +62,11 @@ pub struct Exit {
     pub position: Point,
 }
 /// A contact that pressed this node has now gone up over it, in the usual
-/// sense of "clicked". Fires alongside `Release`, on the same captured
-/// set. Unconditional: there is no check that the contact is still
-/// within this set's bounds at release time, so `Clicked` fires even if
-/// the contact moved off every one of these nodes before releasing.
+/// sense of "clicked". Fires alongside `Release`, at the innermost node of
+/// the captured set that listens for it; its ancestors don't get it.
+/// There is no check that the contact is still within the set's bounds
+/// at release time, so `Clicked` fires even if the contact moved off
+/// every one of these nodes before releasing.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Clicked {
     pub contact: ContactId,

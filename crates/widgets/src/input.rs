@@ -349,18 +349,19 @@ impl Input {
     /// and the new preedit is shown at the cursor. Commit and preedit
     /// are not exclusive: one `done` may carry both. Deletion lengths
     /// are bytes, clamped to whole characters.
-    fn apply(&mut self, e: &InputEdit) {
+    /// Returns whether the text changed.
+    fn apply(&mut self, e: &InputEdit) -> bool {
         let start = back(&self.string, self.cursor, e.delete_before);
         let end = forward(&self.string, self.cursor, e.delete_after);
         self.string.drain(start..end);
         self.cursor = start;
-        if let Some(text) = &e.commit {
-            self.string.insert_str(self.cursor, text);
-            self.cursor += text.len();
-        }
+        let commit = e.commit.as_deref().unwrap_or_default();
+        self.string.insert_str(self.cursor, commit);
+        self.cursor += commit.len();
         // The preedit is shown at the cursor; `None` clears any prior
         // preedit. Applied after the commit, per the protocol's order.
         self.preedit = e.preedit.clone();
+        start != end || !commit.is_empty()
     }
 
     /// Apply one key's decoded meaning: `Text` inserts at the cursor
@@ -427,6 +428,12 @@ impl Input {
 pub struct InputSubmit;
 impl Event for InputSubmit {}
 
+/// The user changed an [`Input`]'s text, by a key or an input method's
+/// edit. Emitted at the input; not for [`InputContext::set_text`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InputChanged;
+impl Event for InputChanged {}
+
 /// A key arrived: apply it, push the display, and tell the
 /// `text-input` crate the text changed by emitting `InputFocus` — the
 /// same signal a press-driven cursor move sends, which `on_focus`
@@ -447,6 +454,13 @@ fn on_key(ctx: &mut Context<'_, Input>, meaning: &KeyMeaning) {
     if ctx.me().apply_meaning(meaning) {
         sync(ctx);
         ctx.emit(InputFocus { focused: true }, ctx.handle());
+        let edit = matches!(
+            meaning,
+            KeyMeaning::Text(_) | KeyMeaning::Backspace | KeyMeaning::Delete
+        );
+        if edit {
+            ctx.emit(InputChanged, ctx.handle());
+        }
     }
 }
 
@@ -636,8 +650,11 @@ impl Widget for Input {
             if ctx.me().disabled {
                 return;
             }
-            ctx.me().apply(e);
+            let changed = ctx.me().apply(e);
             sync(ctx);
+            if changed {
+                ctx.emit(InputChanged, ctx.handle());
+            }
         });
         s.on::<KeyPress>(me, |ctx, e| on_key(ctx, &e.meaning));
         s.on::<KeyRepeat>(me, |ctx, e| on_key(ctx, &e.meaning));
@@ -774,6 +791,10 @@ pub trait InputContext {
     /// Recolour the caret, e.g. to the error colour while the field's
     /// text was refused. Shown at once if the field is focused.
     fn set_caret_color(&mut self, color: Color);
+
+    /// Recolour the input text, e.g. on a theme change. Respects the
+    /// disabled opacity while disabled.
+    fn set_color(&mut self, color: Color);
 }
 
 impl InputContext for Context<'_, Input> {
@@ -805,6 +826,23 @@ impl InputContext for Context<'_, Input> {
         }
         self.me().caret_color = color;
         sync(self);
+    }
+
+    fn set_color(&mut self, color: Color) {
+        if self.me().color == color {
+            return;
+        }
+        let (content, disabled) = {
+            let me = self.me();
+            me.color = color;
+            (me.content, me.disabled)
+        };
+        let shown = if disabled {
+            color.with_alpha(color.a * DISABLED_OPACITY)
+        } else {
+            color
+        };
+        self.at(content).unwrap().set_color(shown);
     }
 
     fn set_disabled(&mut self, disabled: bool) {

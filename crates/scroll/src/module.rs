@@ -118,7 +118,13 @@ fn on_layout_done(app: &mut App, e: &LayoutDone) {
             let changed = s.range != range;
             s.range = range;
             s.viewport = viewport;
-            if changed {
+            if viewport <= 0.0 && !matches!(s.state, State::Idle) {
+                // Hidden / zero-sized: cancel any active tracking, drag or
+                // glide so it neither requests frames while invisible nor
+                // keeps `GrabPresses`.
+                s.state = State::Idle;
+                release_grab(app, id);
+            } else if changed {
                 reaim(app, id, window);
             }
         }

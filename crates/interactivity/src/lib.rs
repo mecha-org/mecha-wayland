@@ -12,8 +12,10 @@
 //!
 //! # Model — contacts
 //!
-//! - Every event dispatches deepest/frontmost-first, the contact's window
-//!   last: a preorder walk's matches, reversed. The walk honours
+//! - A contact goes to the frontmost node under it that draws, is
+//!   focusable or listens for contacts (unless [`PassInput`]), then its
+//!   ancestors, the window last. Nodes behind it get nothing. The walk
+//!   honours
 //!   `layout::Viewport`: descendants are tested at their layout position
 //!   minus the accumulated scroll, and only inside the accumulated clip.
 //! - [`Enter`]/[`Exit`] come from a fresh hit test on every `Moved`,
@@ -44,9 +46,10 @@
 //!   (with a final `Exit` for whatever it is over at that point), since a
 //!   finger has no idle position to keep hovering at. A `Mouse` contact's
 //!   state persists across `Released` and keeps hovering.
-//! - [`Clicked`] fires unconditionally alongside `Release`: there is
-//!   no check that the contact is still within the captured set's bounds
-//!   at release time.
+//! - [`Clicked`] fires alongside `Release`, but only at the innermost
+//!   captured node that listens for it: a button inside a tappable card
+//!   handles its own click. There is no check that the contact is still
+//!   within the captured set's bounds at release time.
 //! - Every [`ContactInput`] carries the Wayland event's millisecond
 //!   `time`; [`Press`], [`PressMoved`] and [`Release`] pass it on
 //!   unchanged. It wraps at
@@ -95,6 +98,7 @@
 //! let mut app = App::new();
 //! app.add_module(LayoutModule)
 //!     .add_module(WindowModule)
+//!     .add_module(paint::PaintModule)
 //!     .add_module(InteractivityModule);
 //! let win = app.spawn(app.root(), window());
 //! let button = app.spawn_with(
@@ -127,6 +131,7 @@ pub use events::{
     Clicked, Enter, Exit, KeyPress, KeyRelease, KeyRepeat, Press, PressCancelled, PressMoved,
     Release,
 };
+pub use hit_test::PassInput;
 pub use keyboard::{Focusable, KeyMeaning, KeyState, KeyboardFocus, KeyboardInput, Modifiers};
 pub use module::InteractivityModule;
 
@@ -134,7 +139,7 @@ pub mod prelude {
     pub use crate::{
         Clicked, ContactClaimed, ContactId, ContactInput, ContactPhase, Contacts, ContextClaim,
         Enter, Exit, Focusable, GrabPresses, InteractivityModule, KeyMeaning, KeyPress, KeyRelease,
-        KeyRepeat, KeyState, KeyboardFocus, KeyboardInput, Modifiers, Press, PressCancelled,
-        PressMoved, Release,
+        KeyRepeat, KeyState, KeyboardFocus, KeyboardInput, Modifiers, PassInput, Press,
+        PressCancelled, PressMoved, Release,
     };
 }

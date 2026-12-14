@@ -96,6 +96,15 @@ impl HandlerColumns {
             .expect("a column holds its event type")
     }
 
+    /// Whether the node in `slot` has a handler for `E`.
+    pub fn has<E: Event>(&self, slot: u64) -> bool {
+        self.columns
+            .get(&TypeId::of::<E>())
+            .and_then(|c| c.as_any().downcast_ref::<Store<Handlers<E>>>())
+            .and_then(|s| s.as_slice().get(slot as usize))
+            .is_some_and(|h| !h.0.is_empty())
+    }
+
     /// The column for `E` if any `on::<E>` ever ran.
     pub fn column_of<E: Event>(&mut self) -> Option<&mut Store<Handlers<E>>> {
         self.columns
@@ -129,26 +138,45 @@ impl HandlerColumns {
 /// per handler.
 pub(crate) fn dispatch<E: Event>(app: &mut App, event: &E, targets: &[NodeId]) {
     for &target in targets {
-        if !app.is_live(target) {
-            continue;
-        }
-        let taken = match app.handlers.column_of::<E>() {
-            Some(column) => column.take(target.slot()),
-            None => return,
-        };
-        if taken.0.is_empty() {
-            continue;
-        }
-        let mut restore = Restore {
-            app: &mut *app,
-            target,
-            handlers: taken,
-        };
-        let Restore { app, handlers, .. } = &mut restore;
-        for handler in handlers.0.iter_mut() {
-            handler(app, target, event);
-        }
+        run_handlers(app, event, target);
     }
+}
+
+/// [`dispatch`] to the first target that has a handler for `E`, which it
+/// returns; the targets after it get nothing.
+pub(crate) fn dispatch_first<E: Event>(
+    app: &mut App,
+    event: &E,
+    targets: &[NodeId],
+) -> Option<NodeId> {
+    targets
+        .iter()
+        .copied()
+        .find(|&target| run_handlers(app, event, target))
+}
+
+/// Run `target`'s handlers for `E`. Whether it had any (and was live).
+fn run_handlers<E: Event>(app: &mut App, event: &E, target: NodeId) -> bool {
+    if !app.is_live(target) {
+        return false;
+    }
+    let Some(column) = app.handlers.column_of::<E>() else {
+        return false;
+    };
+    let taken = column.take(target.slot());
+    if taken.0.is_empty() {
+        return false;
+    }
+    let mut restore = Restore {
+        app: &mut *app,
+        target,
+        handlers: taken,
+    };
+    let Restore { app, handlers, .. } = &mut restore;
+    for handler in handlers.0.iter_mut() {
+        handler(app, target, event);
+    }
+    true
 }
 
 /// Holds a node's handler list while its handlers run and puts it back on

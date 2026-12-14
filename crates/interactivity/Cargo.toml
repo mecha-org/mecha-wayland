@@ -7,5 +7,6 @@ edition = "2024"
 app.workspace = true
 geometry.workspace = true
 layout.workspace = true
+paint.workspace = true
 smallvec.workspace = true
 window.workspace = true

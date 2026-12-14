@@ -73,13 +73,16 @@ fn every_event_carries_its_contact_and_position_and_reaches_its_target() {
 
 // ── fixtures for the dispatch tests ────────────────────────────────────
 
+/// A control: listens for presses and clicks, so contacts stop at it.
 struct Leaf;
 impl Build for Leaf {
     type Widget = Leaf;
 }
 impl Widget for Leaf {
     type Builder = Leaf;
-    fn build(b: Leaf, _: Handle<Self>, _: &mut Spawner<'_, Self>) -> Self {
+    fn build(b: Leaf, me: Handle<Self>, s: &mut Spawner<'_, Self>) -> Self {
+        s.on::<Press>(me, |_, _| {});
+        s.on::<Clicked>(me, |_, _| {});
         b
     }
 }
@@ -175,6 +178,7 @@ fn app() -> App {
     let mut app = App::new();
     app.add_module(LayoutModule)
         .add_module(WindowModule)
+        .add_module(paint::PaintModule)
         .add_module(InteractivityModule)
         .system(log_enter)
         .system(log_exit)
@@ -349,7 +353,7 @@ fn press_then_release_at_the_same_spot_fires_press_release_clicked_on_the_same_s
     app.signal(released(win, ContactId::Mouse, p));
     app.flush();
     assert_eq!(take_release(), expected);
-    assert_eq!(take_clicked(), expected);
+    assert_eq!(take_clicked(), vec![button.id()], "the innermost listener");
     assert!(!app.resource::<Contacts>().is_pressed(ContactId::Mouse));
 }
 
@@ -412,7 +416,7 @@ fn a_capture_survives_moving_off_the_node_before_release() {
         expected,
         "release still targets the pressed set, not a fresh hit test"
     );
-    assert_eq!(take_clicked(), expected);
+    assert_eq!(take_clicked(), vec![button.id()], "the innermost listener");
 }
 
 #[test]
@@ -458,7 +462,7 @@ fn a_touchs_release_tears_down_its_state_but_the_mouse_keeps_hovering() {
     assert_eq!(take_enter(), expected);
     assert_eq!(take_press(), expected);
     assert_eq!(take_release(), expected);
-    assert_eq!(take_clicked(), expected);
+    assert_eq!(take_clicked(), vec![button.id()], "the innermost listener");
     assert_eq!(
         take_exit(),
         expected,
@@ -634,8 +638,8 @@ fn touch_release_teardown_exits_the_current_hit_set_while_release_and_clicked_us
     );
     assert_eq!(
         take_clicked(),
-        captured,
-        "Clicked also dispatches to .captured"
+        vec![button.id()],
+        "Clicked goes to .captured's innermost listener"
     );
     assert_eq!(
         take_exit(),
@@ -721,6 +725,7 @@ impl Widget for Claimer {
     type Builder = Claimer;
     fn build(b: Claimer, me: Handle<Self>, s: &mut Spawner<'_, Self>) -> Self {
         s.on::<Press>(me, |ctx, e| ctx.me().start = Some(e.position));
+        s.on::<Clicked>(me, |_, _| {});
         s.on::<PressMoved>(me, |ctx, e| {
             let Some(start) = ctx.me().start else {
                 return;
@@ -943,6 +948,7 @@ impl Widget for Holder {
     type Builder = Holder;
     fn build(b: Holder, me: Handle<Self>, s: &mut Spawner<'_, Self>) -> Self {
         s.on::<Press>(me, |ctx, e| ctx.me().start = Some(e.position));
+        s.on::<Clicked>(me, |_, _| {});
         s.on::<PressMoved>(me, |ctx, e| {
             if ctx
                 .me()
@@ -1130,9 +1136,8 @@ fn a_cover_over_a_focusable_does_not_keep_the_focus_from_it() {
     let win = app.spawn(app.root(), a_window());
     let list = app.spawn_with(win, Leaf, (at(20.0, 20.0, 40.0, 40.0),));
     *app.component_mut::<Focusable>(list).unwrap() = Focusable(true);
-    // Spawned later, so in front, as a container's fade is: the press
-    // goes to both, and the list takes the focus.
-    app.spawn_with(win, Leaf, (at(0.0, 0.0, 100.0, 100.0),));
+    // In front, like a container's fade, but passing input through.
+    app.spawn_with(win, Leaf, (at(0.0, 0.0, 100.0, 100.0), PassInput(true)));
     app.tick();
 
     tap(&mut app, win, Point::new(30.0, 30.0));

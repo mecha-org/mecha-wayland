@@ -1183,6 +1183,47 @@ fn return_in_a_multiline_input_is_a_line_break() {
     assert_eq!(SUBMITTED.with(|n| *n.borrow()), 0);
 }
 
+// ── input: changes ──────────────────────────────────────────────────────
+
+thread_local! {
+    static CHANGED: RefCell<u32> = const { RefCell::new(0) };
+}
+
+fn log_changed(_: &mut App, _: &Emitted<InputChanged>) {
+    CHANGED.with(|n| *n.borrow_mut() += 1);
+}
+
+#[test]
+fn edits_say_the_text_changed_and_caret_moves_do_not() {
+    let mut app = app();
+    app.system(log_changed);
+    let font = app.resource_mut::<Atlas>().add_font(INTER).unwrap();
+    let root = app.root();
+    let field = app.spawn(root, input(font)).id();
+    app.tick();
+    let changed = || CHANGED.with(|n| *n.borrow());
+    press(&mut app, field, "ab");
+    key(&mut app, field, interactivity::KeyMeaning::Left);
+    assert_eq!(changed(), 1, "typing, not moving the caret");
+    key(&mut app, field, interactivity::KeyMeaning::Backspace);
+    app.emit(
+        InputEdit {
+            commit: Some("c".into()),
+            ..InputEdit::default()
+        },
+        field,
+    );
+    app.emit(
+        InputEdit {
+            preedit: Some("d".into()),
+            ..InputEdit::default()
+        },
+        field,
+    );
+    app.tick();
+    assert_eq!(changed(), 3, "a deletion and a commit, not a preedit");
+}
+
 // ── input: taking the text ──────────────────────────────────────────────
 
 thread_local! {

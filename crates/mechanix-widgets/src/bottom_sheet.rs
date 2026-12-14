@@ -2,7 +2,9 @@ use crate::color::{ColorSource, IntoColorSource};
 use crate::text::{Text, TextContextExt, text};
 use app::{Build, Context, Event, Handle, Spawner, Widget};
 use geometry::{Insets, Rect};
-use interactivity::{Clicked, ContactId, ContextClaim, Press, PressCancelled, PressMoved, Release};
+use interactivity::{
+    Clicked, ContactId, ContextClaim, Press, PressCancelled, PressMoved, Release,
+};
 use layout::{Align, ComputedLayout, Justify, LayoutStyle, StyleContext, Val, auto, percent, px};
 use paint::{Paint, Quad};
 use scroll::VelocityTracker;
@@ -434,7 +436,6 @@ impl Widget for BottomSheet {
         if b.scrim {
             *s.component_mut::<Paint>(me).unwrap() = Paint::Quad(Quad::new(scrim_color(&style, s)));
         }
-
         let surface = s.spawn(
             me,
             div()
@@ -720,7 +721,8 @@ impl BottomSheetContextExt for Context<'_, BottomSheet> {
     }
 
     fn open(&mut self) {
-        if self.me().position != Position::Closed {
+        let had_drag = self.me().drag.take().is_some();
+        if self.me().position == Position::Rest && !had_drag {
             return;
         }
         set_position(self, Position::Rest);

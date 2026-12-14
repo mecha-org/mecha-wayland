@@ -114,10 +114,15 @@ pub use module::ScrollClock;
 pub use module::ScrollModule;
 #[doc(hidden)]
 pub use physics::Tuning;
-pub use scrollable::{Axis, Overscroll, Scrollable, ScrollableBuilder, scrollable};
+pub use scrollable::{
+    Axis, Overscroll, Scrollable, ScrollableBuilder, ScrollableContextExt, scrollable,
+};
 #[doc(hidden)]
 pub use velocity::VelocityTracker;
 
 pub mod prelude {
-    pub use crate::{Axis, Overscroll, ScrollModule, Scrollable, ScrollableBuilder, scrollable};
+    pub use crate::{
+        Axis, Overscroll, ScrollModule, Scrollable, ScrollableBuilder, ScrollableContextExt,
+        scrollable,
+    };
 }

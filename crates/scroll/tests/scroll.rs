@@ -12,7 +12,6 @@ use paint::prelude::*;
 use render::prelude::*;
 use scroll::ScrollClock;
 use scroll::prelude::*;
-use widgets::prelude::*;
 use window::prelude::*;
 
 /// How far the clock moves per answered frame.
@@ -50,6 +49,21 @@ fn log_cancelled(app: &mut App, e: &Emitted<PressCancelled>) {
 }
 fn log_claimed(app: &mut App, e: &ContactClaimed) {
     app.resource_mut::<Log>().claims.push(e.by);
+}
+
+/// A tappable row: a button with a click handler, as an app's would be.
+struct Row(LayoutStyle);
+impl Build for Row {
+    type Widget = Row;
+}
+impl Widget for Row {
+    type Builder = Row;
+    fn build(b: Row, me: Handle<Self>, s: &mut Spawner<'_, Self>) -> Self {
+        *s.component_mut::<LayoutStyle>(me).unwrap() = b.0.clone();
+        s.on::<Press>(me, |_, _| {});
+        s.on::<Clicked>(me, |_, _| {});
+        b
+    }
 }
 
 struct Fixture {
@@ -96,15 +110,13 @@ fn fixture_with(n: usize, axis: Axis, overscroll: Overscroll) -> Fixture {
     );
     let rows = (0..n)
         .map(|_| {
-            let row = match axis {
-                Axis::Vertical => button().height(px(50.0)),
-                Axis::Horizontal => button().style(
-                    LayoutStyle::default()
-                        .size(px(50.0), percent(100.0))
-                        .shrink(0.0),
-                ),
+            let style = match axis {
+                Axis::Vertical => LayoutStyle::default().height(px(50.0)),
+                Axis::Horizontal => LayoutStyle::default()
+                    .size(px(50.0), percent(100.0))
+                    .shrink(0.0),
             };
-            app.spawn(list, row).id()
+            app.spawn(list, Row(style)).id()
         })
         .collect();
     app.tick();
@@ -555,4 +567,43 @@ fn yield_end_claims_only_at_the_top() {
     f.to(2, 100.0, 189.0, 1016);
     assert!(f.scroll().y > 600.0, "bounces at the end too");
     assert_eq!(f.log().claims, vec![f.list], "only the top drag claimed");
+}
+
+#[test]
+fn hiding_stops_active_glide_and_releases_grab() {
+    let mut f = fixture(20, Axis::Vertical);
+    // Start a fast upward flick so the list enters ballistic glide with GrabPresses(true).
+    f.down(1, 100.0, 300.0, 0);
+    f.to(1, 100.0, 280.0, 8);
+    f.to(1, 100.0, 180.0, 16);
+    f.up(1, 100.0, 140.0, 24);
+    assert!(f.app.component::<GrabPresses>(f.list).unwrap().0);
+
+    // Hiding the list collapses viewport to 0, stopping the glide and releasing GrabPresses.
+    f.app.component_mut::<LayoutStyle>(f.list).unwrap().display = Display::Hidden;
+    f.app.tick();
+    assert!(!f.app.component::<GrabPresses>(f.list).unwrap().0);
+    assert_eq!(f.scroll().y, 0.0);
+}
+
+#[test]
+fn hiding_mid_drag_cancels_the_drag_and_releases_grab() {
+    let mut f = fixture(20, Axis::Vertical);
+    f.down(1, 100.0, 300.0, 0);
+    f.to(1, 100.0, 250.0, 16);
+    f.to(1, 100.0, 230.0, 24);
+    assert!(f.app.component::<GrabPresses>(f.list).unwrap().0);
+    let offset = f.scroll().y;
+    assert!(offset > 0.0);
+
+    // Hiding mid-drag cancels it: no further movement, grab released.
+    // (The hidden list also clamps its offset away, as in the glide case.)
+    f.app.component_mut::<LayoutStyle>(f.list).unwrap().display = Display::Hidden;
+    f.app.tick();
+    assert!(!f.app.component::<GrabPresses>(f.list).unwrap().0);
+    assert_eq!(f.scroll().y, 0.0);
+    f.to(1, 100.0, 200.0, 32);
+    assert_eq!(f.scroll().y, 0.0);
+    f.up(1, 100.0, 200.0, 40);
+    assert_eq!(f.scroll().y, 0.0);
 }

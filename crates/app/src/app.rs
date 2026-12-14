@@ -3,7 +3,7 @@ use std::process::ExitCode;
 
 use crate::component::{Component, Components};
 use crate::context::Context;
-use crate::handler::{Handler, HandlerColumns, Targets, dispatch};
+use crate::handler::{Handler, HandlerColumns, Targets, dispatch, dispatch_first};
 use crate::message::{Emitted, Moved, OnChanged, PostTick, Removed, Spawned, Tick};
 use crate::nodes::{Node, Nodes};
 use crate::query::{CompMut, Data, Query};
@@ -258,6 +258,12 @@ impl App {
     /// Whether `id` names a node that exists right now.
     pub fn is_live(&self, id: impl Into<NodeId>) -> bool {
         self.tree().is_live(id)
+    }
+
+    /// Whether `id` is live and has a handler for `E`.
+    pub fn listens<E: Event>(&self, id: impl Into<NodeId>) -> bool {
+        let id = id.into();
+        self.is_live(id) && self.handlers.has::<E>(id.slot())
     }
 
     /// `None` if `id` is stale. The root's parent is the root.
@@ -575,6 +581,23 @@ impl App {
         let targets = targets.into();
         self.events.push_back(Box::new(move |app: &mut App| {
             run_event(app, event, targets)
+        }));
+    }
+
+    /// Queue `event` for the first node in `targets` that has a handler
+    /// for `E`; the rest get nothing. For an event that one node handles,
+    /// such as a click on the innermost control under it. The
+    /// [`Emitted<E>`] signal names that node alone, and isn't sent when no
+    /// target had a handler.
+    pub fn emit_first<E: Event>(&mut self, event: E, targets: impl Into<Targets>) {
+        let targets = targets.into();
+        self.events.push_back(Box::new(move |app: &mut App| {
+            if let Some(target) = dispatch_first(app, &event, &targets) {
+                app.signal(Emitted {
+                    event,
+                    targets: target.into(),
+                });
+            }
         }));
     }
 

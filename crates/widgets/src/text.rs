@@ -709,7 +709,7 @@ fn reshape_text(ctx: &mut Context<'_, Text>) {
     let props = ctx.me().props.clone();
     let m = {
         let atlas = ctx.resource::<Atlas>();
-        text_measure(&atlas, &props, natural)
+        text_measure(atlas, &props, natural)
     };
     *ctx.component_mut::<Measure>().unwrap() = m;
 }

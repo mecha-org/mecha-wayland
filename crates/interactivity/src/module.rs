@@ -229,41 +229,41 @@ fn on_released(app: &mut App, input: &ContactInput) {
         state.claimed = None;
         state.captured.take()
     };
-    if let Some(captured) = captured {
-        if !captured.is_empty() {
-            app.emit(
-                Release {
-                    contact: input.contact,
-                    position: input.position,
-                    time: input.time,
-                },
-                &captured[..],
-            );
-            // The innermost listener handles the click; its ancestors don't.
-            app.emit_first(
-                Clicked {
-                    contact: input.contact,
-                    position: input.position,
-                },
-                &captured[..],
-            );
-        }
+    if let Some(captured) = captured
+        && !captured.is_empty()
+    {
+        app.emit(
+            Release {
+                contact: input.contact,
+                position: input.position,
+                time: input.time,
+            },
+            &captured[..],
+        );
+        // The innermost listener handles the click; its ancestors don't.
+        app.emit_first(
+            Clicked {
+                contact: input.contact,
+                position: input.position,
+            },
+            &captured[..],
+        );
     }
     if let ContactId::Touch(_) = input.contact {
         let hit = {
             let mut contacts = app.resource_mut::<Contacts>();
             contacts.take(input.contact).map(|s| s.hit)
         };
-        if let Some(hit) = hit {
-            if !hit.is_empty() {
-                app.emit(
-                    Exit {
-                        contact: input.contact,
-                        position: input.position,
-                    },
-                    &hit[..],
-                );
-            }
+        if let Some(hit) = hit
+            && !hit.is_empty()
+        {
+            app.emit(
+                Exit {
+                    contact: input.contact,
+                    position: input.position,
+                },
+                &hit[..],
+            );
         }
     }
 }

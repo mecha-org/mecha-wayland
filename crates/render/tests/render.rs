@@ -1452,7 +1452,7 @@ fn a_glyph_and_an_image_half_under_the_edge_stay_opaque() {
         Paint::Monochrome(vec![glyph(0.0, 0.0, RED)]),
         Paint::Polychrome(opaque_image),
     ] {
-        let (mut app, win) = rows_under_the_edge(&[row.clone()]);
+        let (mut app, win) = rows_under_the_edge(std::slice::from_ref(&row));
         let q = queue(&mut app, win.id(), 0);
         let c = q.opaque.commands.iter().find(|c| c.z == 4.0);
         assert_eq!(c.map(|c| c.background), Some(WHITE), "{row:?}");

@@ -303,7 +303,6 @@ fn advance(app: &mut App, window: NodeId, now: Instant) {
             transition.running = None;
         }
     }
-    drop((membership, layouts, transitions));
     app.take_changed::<Transition>().for_each(drop);
 }
 

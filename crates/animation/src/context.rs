@@ -63,7 +63,8 @@ mod tests {
     impl Event for Poke {}
 
     struct Editable;
-    struct EditableBuilder(Box<dyn FnMut(&mut Context<'_, Editable>)>);
+    type Act = Box<dyn FnMut(&mut Context<'_, Editable>)>;
+    struct EditableBuilder(Act);
     impl Build for EditableBuilder {
         type Widget = Editable;
     }

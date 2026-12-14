@@ -251,7 +251,6 @@ fn on_manager(app: &mut App, e: &ZwlrForeignToplevelManagerV1Event) {
                     extra.destroy(&mut wl);
                 }
             }
-            drop((t, wl));
             if changed {
                 app.resource_mut::<Toplevels>().dirty = true;
             }
@@ -350,7 +349,6 @@ fn on_handle(app: &mut App, e: &ZwlrForeignToplevelHandleV1Event) {
             if let Some(at) = t.entries.iter().position(|e| e.info.id == id) {
                 let entry = t.entries.remove(at);
                 changed = entry.mapped;
-                drop(t);
                 let mut wl = app.resource_mut::<Wayland>();
                 h.destroy(&mut wl);
                 if let Some(extra) = entry.extra {

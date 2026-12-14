@@ -218,6 +218,8 @@ mod tests {
     }
 
     #[test]
+    // The comparison under test is the owned name against a `&str`.
+    #[allow(clippy::cmp_owned)]
     fn names_compare_with_str() {
         assert!(MemberName::from("Hello") == "Hello");
         assert_eq!(ObjectPath::from("/a").to_string(), "/a");

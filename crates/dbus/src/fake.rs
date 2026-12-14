@@ -424,6 +424,12 @@ impl FakeBus {
     }
 }
 
+impl Default for FakeBus {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 fn name_signal(member: &'static str, name: &str) -> Message {
     Message::signal(DAEMON_PATH, DAEMON, member)
         .with_destination(UNIQUE)

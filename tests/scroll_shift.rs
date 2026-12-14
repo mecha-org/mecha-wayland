@@ -210,7 +210,7 @@ impl Case {
             d.target(w, h, &[]),
             d.target(w, h, &[]),
         );
-        d.upload(&self.app.resource::<Atlas>());
+        d.upload(self.app.resource::<Atlas>());
         d.draw(&a, &first);
         self.app.resource_mut::<Scenes>().presented(self.win);
 
@@ -227,7 +227,7 @@ impl Case {
             .expect("a scene")
             .clone();
         let whole = self.queue();
-        d.upload(&self.app.resource::<Atlas>());
+        d.upload(self.app.resource::<Atlas>());
         d.shift(&a, &b, shift, &strip.copy);
         d.draw(&b, &strip);
         d.draw(&c, &whole);
@@ -279,9 +279,9 @@ fn a_diagonal_move_shifts_to_the_same_pixels() {
     let mut c = case(list(), false, false);
     let rows: Vec<NodeId> = c.app.tree().children(c.list).unwrap().to_vec();
     for r in rows {
-        c.app.component_mut::<LayoutStyle>(r).map(|mut s| {
+        if let Some(mut s) = c.app.component_mut::<LayoutStyle>(r) {
             *s = s.clone().size(px(300.0), px(47.0));
-        });
+        }
     }
     c.app.tick();
     c.check((10.0, 40.0), (17.5, 52.0));

@@ -172,7 +172,7 @@ mod tests {
 
     #[test]
     fn odd_sizes_round_down_to_at_least_one() {
-        let src = vec![100u8; 3 * 1];
+        let src = vec![100u8; 3];
         assert_eq!(downsample(&src, 3, 1, 1, Alpha::Straight), vec![100]);
     }
 

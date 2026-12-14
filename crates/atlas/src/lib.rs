@@ -420,7 +420,7 @@ impl Atlas {
         if class == Class::Image {
             // Pages hold premultiplied pixels; the stored source stays straight.
             let mut pre = bitmap.clone();
-            for px in pre.pixels.chunks_exact_mut(4) {
+            for px in pre.pixels.as_chunks_mut::<4>().0 {
                 let a = px[3] as u32;
                 for c in &mut px[..3] {
                     *c = ((*c as u32 * a + 127) / 255) as u8;

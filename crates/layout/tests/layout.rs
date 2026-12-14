@@ -1016,7 +1016,8 @@ struct Poke;
 impl Event for Poke {}
 
 struct Editable;
-struct EditableBuilder(Box<dyn FnMut(&mut Context<'_, Editable>) -> bool>);
+type Act = Box<dyn FnMut(&mut Context<'_, Editable>) -> bool>;
+struct EditableBuilder(Act);
 impl Build for EditableBuilder {
     type Widget = Editable;
 }

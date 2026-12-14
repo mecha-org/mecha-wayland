@@ -156,7 +156,9 @@ pub enum PropertyError {
 }
 
 /// Calls dropped unanswered: the caller's name and the call's serial.
-pub(crate) type Unanswered = Rc<RefCell<Vec<(Option<BusName>, u32)>>>;
+pub(crate) type Unanswered = Rc<UnansweredQueue>;
+
+type UnansweredQueue = RefCell<Vec<(Option<BusName>, u32)>>;
 
 /// One exported interface at one path, and its property values.
 pub(crate) struct Export {
@@ -220,7 +222,7 @@ struct CallInner {
     bus: BusId,
     msg: Message,
     answered: Cell<bool>,
-    unanswered: Weak<RefCell<Vec<(Option<BusName>, u32)>>>,
+    unanswered: Weak<UnansweredQueue>,
 }
 
 impl Drop for CallInner {

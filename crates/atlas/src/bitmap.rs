@@ -17,7 +17,7 @@ impl Bitmap {
         match info.color_type {
             png::ColorType::Rgba => pixels.extend_from_slice(&buf[..n * 4]),
             png::ColorType::Rgb => {
-                for p in buf[..n * 3].chunks_exact(3) {
+                for p in buf[..n * 3].as_chunks::<3>().0 {
                     pixels.extend_from_slice(&[p[0], p[1], p[2], 255]);
                 }
             }
@@ -27,7 +27,7 @@ impl Bitmap {
                 }
             }
             png::ColorType::GrayscaleAlpha => {
-                for p in buf[..n * 2].chunks_exact(2) {
+                for p in buf[..n * 2].as_chunks::<2>().0 {
                     pixels.extend_from_slice(&[p[0], p[0], p[0], p[1]]);
                 }
             }
@@ -49,7 +49,13 @@ impl Bitmap {
     #[cfg(feature = "svg")]
     pub fn from_svg(bytes: &[u8], master: u32) -> Result<Bitmap, Error> {
         let pixmap = render_svg(bytes, master)?;
-        let pixels = pixmap.data().chunks_exact(4).map(|p| p[3]).collect();
+        let pixels = pixmap
+            .data()
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|p| p[3])
+            .collect();
         Ok(Bitmap {
             width: pixmap.width(),
             height: pixmap.height(),
@@ -65,16 +71,15 @@ impl Bitmap {
     pub fn from_svg_rgba(bytes: &[u8], master: u32) -> Result<Bitmap, Error> {
         let pixmap = render_svg(bytes, master)?;
         let mut pixels = Vec::with_capacity(pixmap.data().len());
-        for p in pixmap.data().chunks_exact(4) {
-            let a = p[3] as u32;
-            if a == 0 {
+        for p in pixmap.data().as_chunks::<4>().0 {
+            let Some(a) = std::num::NonZeroU32::new(p[3] as u32) else {
                 pixels.extend_from_slice(&[0, 0, 0, 0]);
-            } else {
-                for &c in &p[..3] {
-                    pixels.push(((c as u32 * 255 + a / 2) / a).min(255) as u8);
-                }
-                pixels.push(a as u8);
+                continue;
+            };
+            for &c in &p[..3] {
+                pixels.push(((c as u32 * 255 + a.get() / 2) / a).min(255) as u8);
             }
+            pixels.push(a.get() as u8);
         }
         Ok(Bitmap {
             width: pixmap.width(),

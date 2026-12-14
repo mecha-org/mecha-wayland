@@ -1202,7 +1202,8 @@ mod tests {
         impl app::Event for Poke {}
 
         struct Controller;
-        struct ControllerBuilder(Box<dyn FnMut(&mut Context<'_, Controller>)>);
+        type Act = Box<dyn FnMut(&mut Context<'_, Controller>)>;
+        struct ControllerBuilder(Act);
         impl Build for ControllerBuilder {
             type Widget = Controller;
         }
@@ -1279,7 +1280,8 @@ mod tests {
         impl app::Event for Poke {}
 
         struct Controller;
-        struct ControllerBuilder(Box<dyn FnMut(&mut Context<'_, Controller>)>);
+        type Act = Box<dyn FnMut(&mut Context<'_, Controller>)>;
+        struct ControllerBuilder(Act);
         impl Build for ControllerBuilder {
             type Widget = Controller;
         }
@@ -1428,7 +1430,8 @@ mod tests {
         impl app::Event for Poke {}
 
         struct Controller;
-        struct ControllerBuilder(Box<dyn FnMut(&mut Context<'_, Controller>)>);
+        type Act = Box<dyn FnMut(&mut Context<'_, Controller>)>;
+        struct ControllerBuilder(Act);
         impl Build for ControllerBuilder {
             type Widget = Controller;
         }

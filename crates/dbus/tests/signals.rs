@@ -355,7 +355,7 @@ fn daemon_helpers_reach_the_daemon() {
             .unwrap()
     };
     assert_eq!(reply(owner).body::<(String,)>().unwrap().0, ":1.5");
-    assert_eq!(reply(has).body::<(bool,)>().unwrap().0, true);
+    assert!(reply(has).body::<(bool,)>().unwrap().0);
     assert!(
         reply(names)
             .body::<(Vec<String>,)>()

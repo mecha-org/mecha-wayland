@@ -10,7 +10,7 @@ use crate::parser;
 const EXCLUDED: &[&str] = &["wl_display", "wl_callback", "wl_registry"];
 
 pub fn generate<P: AsRef<Path>>(paths: &[P]) {
-    let protocols: Vec<Protocol> = paths.iter().map(|p| parser::parse_xml(p)).collect();
+    let protocols: Vec<Protocol> = paths.iter().map(parser::parse_xml).collect();
     let interfaces: Vec<&Interface> = protocols
         .iter()
         .flat_map(|p| p.interfaces())

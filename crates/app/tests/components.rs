@@ -172,7 +172,6 @@ fn deref_does_not_flag() {
     let a = app.spawn(app.root(), Leaf);
     let guard = app.component_mut::<Pos>(a).unwrap();
     let _read = guard.x;
-    drop(guard);
     assert_eq!(app.take_changed::<Pos>().count(), 0);
 }
 
@@ -528,7 +527,6 @@ fn split_gives_single_node_access_beside_the_tree() {
     data.component_mut::<Pos>(a).unwrap().x = 1;
     assert_eq!(data.component::<Pos>(a), Some(&Pos { x: 1, y: 0 }));
     assert_eq!(data.component::<Pos>(parent), Some(&Pos::default()));
-    drop(data);
     assert_eq!(app.take_changed::<Pos>().collect::<Vec<_>>(), vec![a.id()]);
 }
 

@@ -67,7 +67,7 @@ pub mod __private {
     use std::sync::OnceLock;
     use std::sync::atomic::{AtomicU32, Ordering};
 
-    /// One type's slot number, taken from [`next_slot`] on first use and
+    /// One type's slot number, taken from `next_slot` on first use and
     /// fixed for the life of the process.
     ///
     /// Invariant in `T`, so a cell for one type never coerces to a cell
@@ -123,9 +123,36 @@ pub mod __private {
     }
 
     /// The next free slot number, process-wide.
-    pub fn next_slot() -> u32 {
+    ///
+    /// # Panics
+    ///
+    /// When the numbers run out, after `u32::MAX` slots: a wrapped number
+    /// would name a second type, so it never wraps.
+    pub(crate) fn next_slot() -> u32 {
         static NEXT: AtomicU32 = AtomicU32::new(0);
-        NEXT.fetch_add(1, Ordering::Relaxed)
+        take(&NEXT)
+    }
+
+    /// The counter's value, bumped; panics instead of wrapping.
+    fn take(counter: &AtomicU32) -> u32 {
+        counter
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
+            .unwrap_or_else(|_| panic!("resource slot numbers exhausted"))
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn the_counter_panics_instead_of_wrapping() {
+            let counter = AtomicU32::new(u32::MAX - 1);
+            assert_eq!(take(&counter), u32::MAX - 1);
+            let wrapped = std::panic::catch_unwind(|| take(&counter));
+            assert!(wrapped.is_err(), "no number past the last");
+            assert_eq!(counter.load(Ordering::Relaxed), u32::MAX, "unchanged");
+            assert!(std::panic::catch_unwind(|| take(&counter)).is_err());
+        }
     }
 }
 

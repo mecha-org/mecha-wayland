@@ -36,6 +36,7 @@ libc.workspace = true
 [workspace]
 members = [
     "crates/app",
+    "crates/app-derive",
     "crates/config",
     "crates/dbus",
     "crates/animation",
@@ -64,6 +65,7 @@ resolver = "3"
 [workspace.dependencies]
 animation = { path = "crates/animation" }
 app = { path = "crates/app" }
+app-derive = { path = "crates/app-derive" }
 config = { path = "crates/config" }
 dbus = { path = "crates/dbus" }
 atlas = { path = "crates/atlas" }
@@ -94,9 +96,13 @@ khronos-egl = { version = "6", features = ["dynamic"] }
 libc = "0.2"
 libloading = "0.8"
 png = "0.18"
+proc-macro-crate = "3"
+proc-macro2 = "1"
+quote = "1"
 resvg = { version = "0.44", default-features = false }
 rustix = "1.1"
 smallvec = "1"
+syn = "2"
 taffy = { version = "0.10.1", default-features = false, features = [
     "std",
     "flexbox",

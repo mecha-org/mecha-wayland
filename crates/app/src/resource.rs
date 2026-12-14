@@ -15,12 +15,55 @@ use std::ops::{Deref, DerefMut};
 /// A type may be a `Component` and a `Resource` at once; the two are
 /// separate values with separate change tracking.
 ///
+/// Derive it: `#[derive(Resource)]` on a plain type gives it a typed
+/// slot. A generic type, or a hand-written `impl Resource for X {}`,
+/// works too and has no slot.
+///
 /// ```
 /// # use app::Resource;
+/// #[derive(Resource)]
 /// struct Windows { open: Vec<u32> }
-/// impl Resource for Windows {}
 /// ```
-pub trait Resource: 'static {}
+pub trait Resource: 'static {
+    /// The type's slot cell, written by `#[derive(Resource)]` on a plain
+    /// type; `None` for a generic type or a hand impl.
+    #[doc(hidden)]
+    fn __slot() -> Option<&'static __private::SlotCell<Self>>
+    where
+        Self: Sized,
+    {
+        None
+    }
+}
+
+/// What `#[derive(Resource)]` writes against. Not API.
+#[doc(hidden)]
+pub mod __private {
+    use std::marker::PhantomData;
+    use std::sync::OnceLock;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    /// One type's slot number, taken from [`next_slot`] on first use and
+    /// fixed for the life of the process.
+    pub struct SlotCell<T>(OnceLock<u32>, PhantomData<fn() -> T>);
+
+    impl<T> SlotCell<T> {
+        #[allow(clippy::new_without_default)]
+        pub const fn new() -> Self {
+            Self(OnceLock::new(), PhantomData)
+        }
+
+        pub fn get(&self) -> u32 {
+            *self.0.get_or_init(next_slot)
+        }
+    }
+
+    /// The next free slot number, process-wide.
+    pub fn next_slot() -> u32 {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    }
+}
 
 /// One resource: the value and whether it was written since the last
 /// drain.

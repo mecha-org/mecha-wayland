@@ -210,7 +210,10 @@
 //! assert_eq!(app.widget::<Button>(button).unwrap().0, 1);
 //! ```
 
-mod app;
+// `#[derive(Resource)]` writes `::app`; this makes it resolve here, in
+// unit tests and in doc tests.
+extern crate self as app;
+
 mod bundle;
 mod component;
 mod context;
@@ -221,13 +224,14 @@ mod module;
 mod nodes;
 mod query;
 mod resource;
+mod runtime;
 mod slots;
 mod store;
 mod system;
 mod tree;
 mod widgets;
 
-pub use app::{App, Spawner};
+pub use app_derive::Resource;
 pub use bundle::Bundle;
 pub use component::Component;
 pub use context::Context;
@@ -236,7 +240,10 @@ pub use id::{Handle, NodeId};
 pub use message::{Emitted, Event, Moved, OnChanged, PostTick, Removed, Signal, Spawned, Tick};
 pub use module::Module;
 pub use query::{CompMut, Comps, CompsMut, Data, Query, Res, ResMut};
+#[doc(hidden)]
+pub use resource::__private;
 pub use resource::{Resource, ResourceMut};
+pub use runtime::{App, Spawner};
 pub use system::System;
 pub use tree::Tree;
 pub use widgets::{Build, Widget};

@@ -45,7 +45,47 @@ pub mod __private {
 
     /// One type's slot number, taken from [`next_slot`] on first use and
     /// fixed for the life of the process.
-    pub struct SlotCell<T>(OnceLock<u32>, PhantomData<fn() -> T>);
+    ///
+    /// Invariant in `T`, so a cell for one type never coerces to a cell
+    /// for another. Two distinct `'static` types can be subtypes, such as
+    /// `W<for<'a> fn(&'a u8)>` and `W<fn(&'static u8)>`; with a covariant
+    /// marker one static could serve both and they would share a slot.
+    ///
+    /// Each type with its own cell compiles:
+    ///
+    /// ```
+    /// # #![allow(coherence_leak_check)]
+    /// use app::Resource;
+    /// use app::__private::SlotCell;
+    ///
+    /// struct W<T>(T);
+    /// static A: SlotCell<W<for<'a> fn(&'a u8)>> = SlotCell::new();
+    /// static B: SlotCell<W<fn(&'static u8)>> = SlotCell::new();
+    /// impl Resource for W<for<'a> fn(&'a u8)> {
+    ///     fn __slot() -> Option<&'static SlotCell<Self>> { Some(&A) }
+    /// }
+    /// impl Resource for W<fn(&'static u8)> {
+    ///     fn __slot() -> Option<&'static SlotCell<Self>> { Some(&B) }
+    /// }
+    /// ```
+    ///
+    /// The same with one shared cell does not:
+    ///
+    /// ```compile_fail,E0308
+    /// # #![allow(coherence_leak_check)]
+    /// use app::Resource;
+    /// use app::__private::SlotCell;
+    ///
+    /// struct W<T>(T);
+    /// static A: SlotCell<W<for<'a> fn(&'a u8)>> = SlotCell::new();
+    /// impl Resource for W<for<'a> fn(&'a u8)> {
+    ///     fn __slot() -> Option<&'static SlotCell<Self>> { Some(&A) }
+    /// }
+    /// impl Resource for W<fn(&'static u8)> {
+    ///     fn __slot() -> Option<&'static SlotCell<Self>> { Some(&A) }
+    /// }
+    /// ```
+    pub struct SlotCell<T>(OnceLock<u32>, PhantomData<fn(T) -> T>);
 
     impl<T> SlotCell<T> {
         #[allow(clippy::new_without_default)]

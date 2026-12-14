@@ -6,9 +6,10 @@ use proc_macro2::{Ident, Span, TokenStream as TokenStream2};
 use quote::quote;
 use syn::{DeriveInput, parse_macro_input};
 
-/// Implements `Resource`. A plain type gets a typed slot, a static cell
-/// numbered on first use; a generic type gets the bare impl, so it takes
-/// the map path like a hand-written `impl Resource for X {}`.
+/// Implements `Resource`, the only way to: its hidden method has no
+/// default. A plain type gets a typed slot, a static cell numbered on
+/// first use; a generic type gets `None`, so it takes the map path. Each
+/// type parameter gets a `'static` bound, as `Resource: 'static`.
 #[proc_macro_derive(Resource)]
 pub fn derive_resource(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
@@ -21,7 +22,18 @@ pub fn derive_resource(input: TokenStream) -> TokenStream {
         }
     };
     let name = &input.ident;
-    let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
+    let mut generics = input.generics.clone();
+    let params: Vec<_> = generics
+        .type_params()
+        .map(|param| param.ident.clone())
+        .collect();
+    let where_clause = generics.make_where_clause();
+    for param in params {
+        where_clause
+            .predicates
+            .push(syn::parse_quote!(#param: 'static));
+    }
+    let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
 
     let body = if input.generics.params.is_empty() {
         // One static per monomorphic type. A generic fn can't hold a
@@ -33,7 +45,11 @@ pub fn derive_resource(input: TokenStream) -> TokenStream {
             }
         }
     } else {
-        quote! {}
+        quote! {
+            fn __slot() -> ::core::option::Option<&'static #app::__private::SlotCell<Self>> {
+                ::core::option::Option::None
+            }
+        }
     };
 
     quote! {

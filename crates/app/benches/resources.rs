@@ -1,5 +1,5 @@
 //! What a resource lookup costs through the public `App` API, per path:
-//! a derived type (static slot), a hand impl and a generic type (the
+//! a derived type (static slot) and two generic types (the
 //! TypeId map), against a plain struct field.
 //!
 //! Every access goes through `black_box(&app)` so the lookup can't be
@@ -36,18 +36,21 @@ derived!(
     D0, D1, D2, D3, D4, D5, D6, D7, D8, D9, D10, D11, D12, D13, D14, D15
 );
 
-/// A hand impl: no slot cell, found through the map.
-#[repr(C)]
-struct Hand {
-    v: u64,
-    _pad: [u64; 15],
-}
-impl Resource for Hand {}
-
-/// A generic type: the derive gives it no slot cell either.
+/// Was a hand impl; `Resource` is derive-only now, so `hand_impl` keeps
+/// its name and measures a second generic type on the map path, with a
+/// default parameter so it is named without one.
 #[derive(Resource)]
 #[repr(C)]
-struct Gen<T: 'static> {
+struct Hand<T = ()> {
+    v: u64,
+    _pad: [u64; 15],
+    _t: PhantomData<T>,
+}
+
+/// A generic type: the derive gives it no slot cell.
+#[derive(Resource)]
+#[repr(C)]
+struct Gen<T> {
     v: u64,
     _pad: [u64; 15],
     _t: PhantomData<T>,
@@ -77,9 +80,10 @@ fn app() -> App {
     app.insert_resource(D13::new());
     app.insert_resource(D14::new());
     app.insert_resource(D15::new());
-    app.insert_resource(Hand {
+    app.insert_resource(Hand::<()> {
         v: 1,
         _pad: [0; 15],
+        _t: PhantomData,
     });
     app.insert_resource(Gen::<Marker> {
         v: 1,

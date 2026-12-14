@@ -100,7 +100,7 @@ impl<T: Namespace + 'static> Signal for ConfigEvent<T> {}
 
 /// The opened client `T`, kept for any system to read.
 #[derive(Resource)]
-pub struct Client<T: 'static>(pub T);
+pub struct Client<T>(pub T);
 
 /// Raises one client type's signal for an outcome.
 type Raise = fn(&mut App, &Outcome);

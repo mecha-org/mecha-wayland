@@ -28,6 +28,7 @@ enum WifiState {
 }
 
 /// What the UI shows. Written only by `WifiModule`'s systems.
+#[derive(Resource)]
 struct Wifi {
     state: WifiState,
     /// `WirelessEnabled`, last seen.
@@ -43,7 +44,6 @@ struct Wifi {
     props: MatchId,
     owner: MatchId,
 }
-impl Resource for Wifi {}
 
 impl Wifi {
     fn settle(&mut self) {

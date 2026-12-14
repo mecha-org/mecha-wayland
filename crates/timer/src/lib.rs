@@ -36,9 +36,8 @@
 //! use ring::prelude::*;
 //! use timer::prelude::*;
 //!
-//! #[derive(Default)]
+//! #[derive(Default, Resource)]
 //! struct Rang(bool);
-//! impl Resource for Rang {}
 //!
 //! struct Alarm;
 //! impl Build for Alarm {

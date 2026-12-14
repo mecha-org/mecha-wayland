@@ -81,12 +81,11 @@ fn daemon() -> Option<Daemon> {
     })
 }
 
-#[derive(Default)]
+#[derive(Default, Resource)]
 struct Log {
     replies: Vec<MethodReply>,
     signals: Vec<SignalReceived>,
 }
-impl Resource for Log {}
 
 fn on_reply(app: &mut App, e: &MethodReply) {
     app.resource_mut::<Log>().replies.push(e.clone());

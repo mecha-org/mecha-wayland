@@ -19,10 +19,10 @@ struct Entry {
 }
 
 /// The outputs, in the order they were bound.
+#[derive(Resource)]
 pub struct Outputs {
     entries: Vec<Entry>,
 }
-impl Resource for Outputs {}
 
 impl Outputs {
     /// Every output announced with [`OutputAdded`] and not yet removed.

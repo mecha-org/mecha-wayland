@@ -164,7 +164,7 @@ fn gen_interface(iface: &Interface) -> TokenStream {
 
     quote! {
         #idoc
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Resource)]
         pub struct #tname(pub ObjectId);
 
         impl Interface for #tname {
@@ -174,8 +174,6 @@ fn gen_interface(iface: &Interface) -> TokenStream {
             fn id(self) -> ObjectId { self.0 }
             fn from_id(id: ObjectId) -> Self { Self(id) }
         }
-
-        impl Resource for #tname {}
 
         impl #tname {
             #(#methods)*

@@ -13,9 +13,8 @@ enum Ev {
     Failed(MatchId),
 }
 
-#[derive(Default)]
+#[derive(Default, Resource)]
 struct Log(Vec<Ev>);
-impl Resource for Log {}
 
 fn on_reply(app: &mut App, e: &MethodReply) {
     app.resource_mut::<Log>().0.push(Ev::Reply(e.clone()));
@@ -154,9 +153,8 @@ fn a_well_known_sender_follows_its_owner() {
     assert_eq!(s[0].msg.sender().unwrap().as_str(), ":1.7");
 }
 
-#[derive(Default)]
+#[derive(Default, Resource)]
 struct Owners(Vec<(OwnerWatch, String, Option<String>)>);
-impl Resource for Owners {}
 
 fn owners(f: &mut FakeBus) -> Vec<(OwnerWatch, String, Option<String>)> {
     std::mem::take(&mut f.app.resource_mut::<Owners>().0)

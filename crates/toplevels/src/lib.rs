@@ -105,6 +105,7 @@ struct Entry {
 }
 
 /// The open windows. See the module docs.
+#[derive(Resource)]
 pub struct Toplevels {
     manager: Option<ZwlrForeignToplevelManagerV1>,
     info_manager: Option<MxForeignToplevelInfoManagerV1>,
@@ -115,7 +116,6 @@ pub struct Toplevels {
     /// The list changed since the last `ToplevelsChanged`.
     dirty: bool,
 }
-impl Resource for Toplevels {}
 
 impl Toplevels {
     /// Toplevels that have had a `done`, in the order they appeared.

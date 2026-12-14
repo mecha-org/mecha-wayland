@@ -124,6 +124,7 @@ struct Object {
 
 /// The connection: the socket, the request buffer, the object table.
 /// Requests append to the buffer; `BeforeWait` sends it (Task 5).
+#[derive(Resource)]
 pub struct Wayland {
     fd: OwnedFd,
     out: Vec<u8>,
@@ -141,7 +142,6 @@ pub struct Wayland {
     pub(crate) synced: bool,
     pub(crate) sync: Option<WlCallback>,
 }
-impl Resource for Wayland {}
 
 impl Wayland {
     /// Over a stream the caller made: a test's socketpair.
@@ -471,11 +471,11 @@ pub struct Global {
 /// The registry and every global it currently advertises, exact after
 /// every flush. Singletons named on [`WaylandModule::bind`] are bound at
 /// install and inserted as resources; anything else is bound here.
+#[derive(Resource)]
 pub struct Globals {
     registry: WlRegistry,
     list: Vec<Global>,
 }
-impl Resource for Globals {}
 
 impl Globals {
     pub fn registry(&self) -> WlRegistry {

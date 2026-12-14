@@ -71,9 +71,8 @@
 //! use dbus::prelude::*;
 //! use ring::prelude::*;
 //!
-//! #[derive(Default)]
+//! #[derive(Default, Resource)]
 //! struct Pending(Option<CallId>);
-//! impl Resource for Pending {}
 //!
 //! /// Print the state, and end the run: a failure if the call failed.
 //! fn on_reply(app: &mut App, e: &MethodReply) {

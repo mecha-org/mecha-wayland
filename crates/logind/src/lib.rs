@@ -198,6 +198,7 @@ enum Standing {
 }
 
 /// The session as logind last said.
+#[derive(Resource)]
 pub struct Session {
     bus: BusId,
     /// What `GetSession` was asked for: `XDG_SESSION_ID`, or `auto`.
@@ -214,7 +215,6 @@ pub struct Session {
     inhibitors: Vec<(Inhibitor, Hold)>,
     calls: Vec<(CallId, Pending)>,
 }
-impl Resource for Session {}
 
 impl Session {
     /// The session checked out as ours, and has not ended.

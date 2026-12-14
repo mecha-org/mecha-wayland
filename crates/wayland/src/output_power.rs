@@ -31,11 +31,11 @@ pub struct OutputPowerChanged {
 impl Signal for OutputPowerChanged {}
 
 /// The outputs' power controls, and what the compositor last reported.
+#[derive(Resource)]
 pub struct OutputPower {
     manager: Option<ZwlrOutputPowerManagerV1>,
     controls: Vec<Control>,
 }
-impl Resource for OutputPower {}
 
 impl OutputPower {
     /// The compositor offers output power management.

@@ -21,10 +21,10 @@ const PATH: &str = "/mecha/Counter";
 const IFACE: &str = "mecha.Counter";
 
 /// Where the counter lives on the bus.
+#[derive(Resource)]
 struct Remote {
     export: ExportId,
 }
-impl Resource for Remote {}
 
 /// Move the count: sent by the D-Bus system to the counter node.
 struct Step(i32);

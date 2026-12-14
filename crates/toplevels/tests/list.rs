@@ -19,9 +19,8 @@ const EV_DONE: u16 = 5;
 const EV_CLOSED: u16 = 6;
 const EV_PARENT: u16 = 7;
 
-#[derive(Default)]
+#[derive(Default, Resource)]
 struct Changes(u32);
-impl Resource for Changes {}
 
 fn count(app: &mut App, _: &ToplevelsChanged) {
     app.resource_mut::<Changes>().0 += 1;

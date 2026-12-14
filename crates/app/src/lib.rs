@@ -117,9 +117,8 @@
 //! ```
 //! use app::prelude::*;
 //!
-//! #[derive(Default, PartialEq, Debug)]
+//! #[derive(Default, PartialEq, Debug, Resource)]
 //! struct Frame(u64);
-//! impl Resource for Frame {}
 //!
 //! fn advance(app: &mut App, _: &Tick) {
 //!     app.resource_mut::<Frame>().0 += 1;

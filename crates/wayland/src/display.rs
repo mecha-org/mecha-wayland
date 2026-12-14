@@ -11,7 +11,7 @@ use crate::{Info, Interface, ObjectId, Wayland};
 
 macro_rules! interface {
     ($t:ident, $name:literal, $dispatch:ident) => {
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Resource)]
         pub struct $t(pub ObjectId);
         impl Interface for $t {
             const NAME: &'static str = $name;
@@ -28,7 +28,6 @@ macro_rules! interface {
                 $t(id)
             }
         }
-        impl Resource for $t {}
     };
 }
 

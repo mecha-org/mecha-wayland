@@ -8,9 +8,8 @@ const PATH: &str = "/mecha/Test";
 const IFACE: &str = "mecha.Test";
 const PROPS: &str = "org.freedesktop.DBus.Properties";
 
-#[derive(Default)]
+#[derive(Default, Resource)]
 struct Sets(Vec<PropertySetRequested>);
-impl Resource for Sets {}
 
 fn on_set(app: &mut App, e: &PropertySetRequested) {
     app.resource_mut::<Sets>().0.push(e.clone());

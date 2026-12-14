@@ -316,9 +316,8 @@ fn removing_a_subtree_stales_every_descendant_three_levels_deep() {
 
 #[test]
 fn move_to_moves_the_same_subtree_and_signals_once() {
-    #[derive(Default)]
+    #[derive(Default, Resource)]
     struct Moves(Vec<Moved>);
-    impl Resource for Moves {}
 
     let mut app = App::new();
     app.init_resource::<Moves>()

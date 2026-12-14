@@ -8,9 +8,8 @@ use wayland::prelude::*;
 
 const GLOBALS: &[(&str, u32)] = &[("wl_compositor", 6), ("wl_shm", 2), ("wl_seat", 9)];
 
-#[derive(Default)]
+#[derive(Default, Resource)]
 struct Log(Vec<String>);
-impl Resource for Log {}
 
 fn log_surface(app: &mut App, e: &WlSurfaceEvent) {
     app.resource_mut::<Log>().0.push(format!("{e:?}"));

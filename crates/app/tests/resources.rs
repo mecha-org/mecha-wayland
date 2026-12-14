@@ -22,19 +22,16 @@ fn take_log() -> Vec<String> {
     LOG.with(|l| std::mem::take(&mut *l.borrow_mut()))
 }
 
-#[derive(Default, Debug, Clone, Copy, PartialEq)]
+#[derive(Default, Debug, Clone, Copy, PartialEq, Resource)]
 struct Score(u32);
-impl Resource for Score {}
 
 /// Not `Default`: must be inserted by value.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Resource)]
 struct Title(String);
-impl Resource for Title {}
 
 /// Never inserted by any test.
-#[derive(Default, Debug)]
+#[derive(Default, Debug, Resource)]
 struct Never;
-impl Resource for Never {}
 
 #[derive(Default, Debug, Clone, Copy, PartialEq)]
 struct Layout(u32);
@@ -364,10 +361,9 @@ fn a_query_naming_an_absent_resource_panics() {
 
 #[test]
 fn a_type_that_is_both_component_and_resource_is_two_places() {
-    #[derive(Default, Debug, PartialEq)]
+    #[derive(Default, Debug, PartialEq, Resource)]
     struct Both(u32);
     impl Component for Both {}
-    impl Resource for Both {}
 
     let mut app = App::new();
     app.register_component::<Both>();

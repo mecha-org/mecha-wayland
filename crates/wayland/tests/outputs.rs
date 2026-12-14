@@ -19,9 +19,8 @@ mod ev {
     pub const OUTPUT_DONE: u16 = 2;
 }
 
-#[derive(Default)]
+#[derive(Default, Resource)]
 struct Log(Vec<String>);
-impl Resource for Log {}
 
 fn log_added(app: &mut App, e: &OutputAdded) {
     let s = format!("added {}", e.0.id().0);

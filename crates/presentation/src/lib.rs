@@ -343,6 +343,7 @@ struct Pending {
 
 /// Presentation's own state: one entry per window it put on screen, and
 /// the owner of every object it created.
+#[derive(Resource)]
 pub struct Surfaces {
     entries: HashMap<NodeId, Entry>,
     /// What was asked for windows whose entry does not exist yet.
@@ -360,7 +361,6 @@ pub struct Surfaces {
     dmabuf: ZwpLinuxDmabufV1,
     formats: Formats,
 }
-impl Resource for Surfaces {}
 
 /// What the compositor said it imports, in the order advertised. The
 /// dmabuf global is bound at version 3 at most (`wayland::bind_version`),

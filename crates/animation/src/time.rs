@@ -8,14 +8,12 @@ use app::prelude::*;
 /// A monotonic clock sampled on [`PostTick`] and on each window's [`window::Frame`].
 /// Reads remain constant until the next sample. `delta` spans consecutive
 /// samples, not consecutive frames of any particular window.
-#[derive(Debug)]
+#[derive(Debug, Resource)]
 pub struct Time {
     started: Instant,
     last_update: Instant,
     delta: Duration,
 }
-
-impl Resource for Time {}
 
 impl Time {
     /// The most recent sample. Use this and an animation's start time to

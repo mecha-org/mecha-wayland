@@ -403,9 +403,8 @@ impl App {
     /// # #[derive(Default)]
     /// # struct Rect;
     /// # impl Component for Rect {}
-    /// # #[derive(Default)]
+    /// # #[derive(Default, Resource)]
     /// # struct Windows;
-    /// # impl Resource for Windows {}
     /// # let mut app = App::new();
     /// # app.register_component::<Style>();
     /// # app.register_component::<Rect>();
@@ -446,9 +445,8 @@ impl App {
     /// # #[derive(Default)]
     /// # struct Rect;
     /// # impl Component for Rect {}
-    /// # #[derive(Default)]
+    /// # #[derive(Default, Resource)]
     /// # struct Windows;
-    /// # impl Resource for Windows {}
     /// # let mut app = App::new();
     /// # app.register_component::<Rect>();
     /// # app.init_resource::<Windows>();

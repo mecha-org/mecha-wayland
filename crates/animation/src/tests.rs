@@ -23,9 +23,8 @@ impl Widget for Leaf {
     }
 }
 
-#[derive(Default)]
+#[derive(Default, Resource)]
 struct Requests(Vec<NodeId>);
-impl Resource for Requests {}
 
 fn app() -> App {
     let mut app = App::new();
@@ -178,9 +177,8 @@ fn marking_a_root_later_initializes_only_its_resolved_subtree() {
 
 #[test]
 fn first_resolved_layout_notifies_consumers_in_the_same_tick() {
-    #[derive(Default)]
+    #[derive(Default, Resource)]
     struct Changes(Vec<Vec<NodeId>>);
-    impl Resource for Changes {}
 
     let mut app = app();
     app.init_resource::<Changes>()

@@ -7,7 +7,7 @@ use app::prelude::*;
 /// The iOS feel, as numbers. The defaults match UIKit as Flutter
 /// approximates it; the example exposes them to tune by hand.
 #[doc(hidden)]
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Resource)]
 pub struct Tuning {
     /// Distance a press moves before it becomes a drag, logical px.
     pub slop: f64,
@@ -44,8 +44,6 @@ impl Default for Tuning {
         }
     }
 }
-
-impl Resource for Tuning {}
 
 /// Offsets the content can rest at.
 #[derive(Clone, Copy, Debug, PartialEq)]

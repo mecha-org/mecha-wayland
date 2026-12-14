@@ -202,9 +202,8 @@ fn dropping_a_ring_before_finishing_a_completed_recv_closes_both_copies_of_the_f
     assert_eq!(s, "");
 }
 
-#[derive(Default)]
+#[derive(Default, Resource)]
 struct Log(Vec<IoEvent>);
-impl Resource for Log {}
 
 fn log(app: &mut App, e: &IoEvent) {
     app.resource_mut::<Log>().0.push(*e);
@@ -249,8 +248,8 @@ fn one_turn_delivers_every_completion_it_finds() {
 }
 
 /// Work left that only an app's own check sees.
+#[derive(Resource)]
 struct Busy;
-impl Resource for Busy {}
 
 /// An app whose [`App::has_pending_work`] always holds.
 fn busy_app() -> App {

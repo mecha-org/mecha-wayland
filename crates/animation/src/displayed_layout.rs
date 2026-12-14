@@ -108,15 +108,13 @@ impl Component for Transition {}
 /// Nodes spawned but not yet visited by a layout pass. A zero-sized first
 /// resolution produces no `ComputedLayout` change event, so these are found
 /// by membership in the roots a pass recomputed instead.
-#[derive(Default)]
+#[derive(Default, Resource)]
 pub(crate) struct Unresolved(pub(crate) Vec<NodeId>);
-impl Resource for Unresolved {}
 
 /// Nodes with a running layout transition: the ones whose windows still need
 /// frames. Stale and finished entries are dropped on the next `LayoutDone`.
-#[derive(Default)]
+#[derive(Default, Resource)]
 pub(crate) struct Active(Vec<NodeId>);
-impl Resource for Active {}
 
 /// Every new node starts unresolved.
 pub(crate) fn on_spawned(app: &mut App, spawned: &Spawned) {

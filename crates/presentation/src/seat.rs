@@ -21,6 +21,7 @@ use xkbcommon::xkb;
 
 use crate::Surfaces;
 
+#[derive(Resource)]
 pub(crate) struct Seat {
     seat: WlSeat,
     pointer: Option<WlPointer>,
@@ -48,7 +49,6 @@ pub(crate) struct Seat {
     /// have none of their own, report.
     last_time: u32,
 }
-impl Resource for Seat {}
 
 /// The xkb state for one keyboard: the context (shared, owns include
 /// paths), the compiled keymap, and the mutable state updated on each

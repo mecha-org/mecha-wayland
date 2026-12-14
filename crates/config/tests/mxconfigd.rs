@@ -69,13 +69,12 @@ impl Namespace for Test {
     }
 }
 
-#[derive(Default)]
+#[derive(Default, Resource)]
 struct Log {
     opened: Vec<Settings>,
     changed: Vec<Change>,
     failed: Vec<String>,
 }
-impl Resource for Log {}
 
 fn on_config(app: &mut App, ConfigEvent(event): &ConfigEvent<Test>) {
     let mut log = app.resource_mut::<Log>();

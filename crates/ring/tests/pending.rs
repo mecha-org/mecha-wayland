@@ -9,13 +9,12 @@ use ring::Ring;
 use ring::prelude::*;
 
 /// Written once after its own drain, as a `LayoutDone` handler writes.
-#[derive(Default)]
+#[derive(Default, Resource)]
 struct Late(bool);
-impl Resource for Late {}
 
 /// When the runner started.
+#[derive(Resource)]
 struct Started(Instant);
-impl Resource for Started {}
 
 /// How long after the start `Late`'s change was heard.
 static HEARD_AFTER: Mutex<Option<Duration>> = Mutex::new(None);

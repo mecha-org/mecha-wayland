@@ -45,11 +45,10 @@ impl BitOr for NameFlags {
 }
 
 /// Every connection, one per bus requested from [`DBusModule`].
+#[derive(Resource)]
 pub struct DBus {
     conns: Vec<Connection>,
 }
-
-impl Resource for DBus {}
 
 impl DBus {
     /// # Panics

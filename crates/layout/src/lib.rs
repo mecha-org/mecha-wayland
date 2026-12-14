@@ -300,10 +300,8 @@ impl Component for Scratch {}
 
 /// The roots with a dirty subtree, in the order they were marked.
 /// Deduplicated on push by a linear scan: roots are windows, a handful.
-#[derive(Default)]
+#[derive(Default, Resource)]
 pub(crate) struct DirtyRoots(pub(crate) Vec<NodeId>);
-
-impl Resource for DirtyRoots {}
 
 // ---------------------------------------------------------------------------
 // Signal

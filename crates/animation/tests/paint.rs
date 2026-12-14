@@ -73,9 +73,8 @@ fn removed_nodes_do_not_leak_displayed_paint_to_reused_slots() {
     assert!(app.component::<PaintTransition>(replacement).is_some());
 }
 
-#[derive(Default)]
+#[derive(Default, Resource)]
 struct Requests(Vec<NodeId>);
-impl Resource for Requests {}
 
 #[test]
 fn changed_quads_start_from_displayed_paint_on_the_next_tick() {

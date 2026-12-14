@@ -21,9 +21,8 @@ mod ev {
 const OFF: u32 = 0;
 const ON: u32 = 1;
 
-#[derive(Default)]
+#[derive(Default, Resource)]
 struct Log(Vec<bool>);
-impl Resource for Log {}
 
 /// The fake with `OutputPowerModule` installed and the output announced:
 /// the manager's id, and the output's power control's.

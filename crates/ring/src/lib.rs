@@ -36,9 +36,8 @@
 //! use app::prelude::*;
 //! use ring::prelude::*;
 //!
-//! #[derive(Default)]
+//! #[derive(Default, Resource)]
 //! struct Seen(Vec<IoEvent>);
-//! impl Resource for Seen {}
 //! fn note(app: &mut App, e: &IoEvent) { app.resource_mut::<Seen>().0.push(*e); }
 //!
 //! let (a, _b) = UnixStream::pair().unwrap();
@@ -131,6 +130,7 @@ pub struct Completed {
 /// Dropping the ring cancels every op still in flight and drains its
 /// completions before the ring, and the boxed ops the kernel may still be
 /// writing into, are freed.
+#[derive(Resource)]
 pub struct Ring {
     uring: IoUring,
     ops: HashMap<u64, Box<Op>>,
@@ -141,7 +141,6 @@ pub struct Ring {
     abandoned: HashSet<u64>,
     stopped: Option<Stop>,
 }
-impl Resource for Ring {}
 
 impl Ring {
     /// An io_uring with `entries` submission slots.

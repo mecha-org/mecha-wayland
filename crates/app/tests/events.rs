@@ -377,9 +377,8 @@ fn emit_all_is_queued_and_visits_the_root_then_descendants_in_tree_order() {
 
 #[test]
 fn emit_all_snapshots_targets_and_reports_them_even_if_removed_before_flush() {
-    #[derive(Default)]
+    #[derive(Default, Resource)]
     struct Emissions(Vec<(u32, Vec<NodeId>)>);
-    impl Resource for Emissions {}
 
     fn on_emitted(app: &mut App, e: &Emitted<Add>) {
         for &id in e.targets.iter() {

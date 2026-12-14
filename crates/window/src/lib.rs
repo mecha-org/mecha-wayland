@@ -220,11 +220,10 @@ impl Component for InWindow {}
 /// Every live window, in spawn order. A window's build pushes it and
 /// `on_removed` drops what is gone, so the list is exact after every
 /// flush. Any tick that changed it fires `OnChanged<Windows>` once.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Resource)]
 pub struct Windows {
     ids: Vec<NodeId>,
 }
-impl Resource for Windows {}
 
 impl Windows {
     pub fn iter(&self) -> impl Iterator<Item = NodeId> + '_ {

@@ -308,13 +308,11 @@ impl Component for Drawn {}
 // ---------------------------------------------------------------------------
 
 /// One scene per live window. A backend's whole surface is [`Scenes::queue`].
-#[derive(Debug)]
+#[derive(Debug, Resource)]
 pub struct Scenes {
     buffers: usize,
     scenes: Vec<(NodeId, Scene)>,
 }
-
-impl Resource for Scenes {}
 
 impl Scenes {
     /// Keeps `buffers` frames of damage per window.

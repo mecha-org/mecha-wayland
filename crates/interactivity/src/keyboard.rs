@@ -113,9 +113,8 @@ impl Signal for KeyboardInput {}
 /// keyboard focus when a node gains or loses it; this crate's system
 /// reads it to route [`KeyPress`](crate::KeyPress)/
 /// [`KeyRepeat`](crate::KeyRepeat)/[`KeyRelease`](crate::KeyRelease).
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Resource)]
 pub struct KeyboardFocus(Option<NodeId>);
-impl Resource for KeyboardFocus {}
 
 impl KeyboardFocus {
     pub fn new() -> Self {

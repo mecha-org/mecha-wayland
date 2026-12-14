@@ -18,7 +18,8 @@ pub struct Targets(SmallVec<[NodeId; 4]>);
 
 /// One stored handler: the user's closure wrapped so it takes the app,
 /// the target the event landed on, and the event. See `Spawner::on`.
-pub(crate) type Handler<E> = Box<dyn FnMut(&mut App, NodeId, &E)>;
+/// Returns whether the event should go no further.
+pub(crate) type Handler<E> = Box<dyn FnMut(&mut App, NodeId, &E) -> bool>;
 
 /// One node's handlers for one event type, in registration order. Two
 /// inline before the first heap allocation. What a vacant slot holds.
@@ -136,9 +137,14 @@ impl HandlerColumns {
 /// if a handler removes the target, the later handlers in the same list
 /// still run, seeing a stale `target`. The owner check, by contrast, is
 /// per handler.
+///
+/// A handler that calls [`crate::Context::stop_propagation`] ends the dispatch
+/// once its target's handlers have all run.
 pub(crate) fn dispatch<E: Event>(app: &mut App, event: &E, targets: &[NodeId]) {
     for &target in targets {
-        run_handlers(app, event, target);
+        if run_handlers(app, event, target) == Some(true) {
+            break;
+        }
     }
 }
 
@@ -152,20 +158,19 @@ pub(crate) fn dispatch_first<E: Event>(
     targets
         .iter()
         .copied()
-        .find(|&target| run_handlers(app, event, target))
+        .find(|&target| run_handlers(app, event, target).is_some())
 }
 
-/// Run `target`'s handlers for `E`. Whether it had any (and was live).
-fn run_handlers<E: Event>(app: &mut App, event: &E, target: NodeId) -> bool {
+/// Run `target`'s handlers for `E`. `None` if it had none (or was not
+/// live), else whether one of them stopped propagation.
+fn run_handlers<E: Event>(app: &mut App, event: &E, target: NodeId) -> Option<bool> {
     if !app.is_live(target) {
-        return false;
+        return None;
     }
-    let Some(column) = app.handlers.column_of::<E>() else {
-        return false;
-    };
+    let column = app.handlers.column_of::<E>()?;
     let taken = column.take(target.slot());
     if taken.0.is_empty() {
-        return false;
+        return None;
     }
     let mut restore = Restore {
         app: &mut *app,
@@ -173,10 +178,11 @@ fn run_handlers<E: Event>(app: &mut App, event: &E, target: NodeId) -> bool {
         handlers: taken,
     };
     let Restore { app, handlers, .. } = &mut restore;
+    let mut stop = false;
     for handler in handlers.0.iter_mut() {
-        handler(app, target, event);
+        stop |= handler(app, target, event);
     }
-    true
+    Some(stop)
 }
 
 /// Holds a node's handler list while its handlers run and puts it back on
@@ -223,7 +229,7 @@ mod tests {
     impl Event for Key {}
 
     fn noop<E: Event>() -> Handler<E> {
-        Box::new(|_, _, _| {})
+        Box::new(|_, _, _| false)
     }
 
     #[test]

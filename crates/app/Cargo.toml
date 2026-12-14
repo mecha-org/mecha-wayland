@@ -6,3 +6,10 @@ edition = "2024"
 [dependencies]
 app-derive.workspace = true
 smallvec.workspace = true
+
+[dev-dependencies]
+criterion.workspace = true
+
+[[bench]]
+name = "resources"
+harness = false

@@ -88,6 +88,7 @@ toplevels = { path = "crates/toplevels" }
 mechanix-widgets = { path = "crates/mechanix-widgets" }
 logind = { path = "crates/logind" }
 chrono = "0.4"
+criterion = "0.5"
 bitflags = "2"
 fontdue = "0.9"
 glow = "0.17"

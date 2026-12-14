@@ -78,7 +78,12 @@ fn ui_with(purpose: ContentPurpose, version: u32) -> Ui {
     f.app
         .spawn(win, div().style(at(100.0, 100.0, 100.0, 100.0)));
     f.app.tick();
-    Ui { f, win, field, font }
+    Ui {
+        f,
+        win,
+        field,
+        font,
+    }
 }
 
 fn press(ui: &mut Ui, x: f32, y: f32) {
@@ -237,15 +242,14 @@ fn programmatic_focus_move_blurs_the_previous_field() {
             app.resource_mut::<Seen>().0.push((target, e.event.focused));
         }
     });
-    let second = ui
-        .f
-        .app
-        .spawn(
-            ui.win,
-            // Below the first field, so the press below hits that one.
-            input(ui.font).style(at(0.0, 50.0, 180.0, 40.0)),
-        )
-        .id();
+    let second =
+        ui.f.app
+            .spawn(
+                ui.win,
+                // Below the first field, so the press below hits that one.
+                input(ui.font).style(at(0.0, 50.0, 180.0, 40.0)),
+            )
+            .id();
     ui.f.app.tick();
     let _id = enter(&mut ui);
     press(&mut ui, 50.0, 20.0);

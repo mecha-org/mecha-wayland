@@ -253,7 +253,12 @@ fn scrim_channels(color: Option<Color>) -> Option<(u32, u32, u32, u32)> {
     if a == 0 {
         return None;
     }
-    Some((scrim_channel(c.r), scrim_channel(c.g), scrim_channel(c.b), a))
+    Some((
+        scrim_channel(c.r),
+        scrim_channel(c.g),
+        scrim_channel(c.b),
+        a,
+    ))
 }
 
 /// A layer window's `mx_shell_surface_v1`: its role, and the way

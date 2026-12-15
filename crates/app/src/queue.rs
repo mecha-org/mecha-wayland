@@ -68,8 +68,13 @@ pub(crate) struct Queue<H> {
     buf: Vec<MaybeUninit<u8>>,
     /// Offset of the oldest entry not yet read out.
     head: usize,
-    marker: PhantomData<fn(&mut H)>,
+    marker: PhantomData<Marker<H>>,
 }
+
+/// `fn(&mut H)`: the queue runs values into an `H`. `*const ()`: not
+/// `Send` or `Sync`, since entries may hold any `'static` value, `Rc`
+/// included, and nothing in the bytes says so to the compiler.
+type Marker<H> = (fn(&mut H), *const ());
 
 impl<H: Host> Queue<H> {
     pub fn new() -> Self {
@@ -286,6 +291,41 @@ mod tests {
             id,
             drops: drops.clone(),
         }
+    }
+
+    /// Whether `$t: Send` / `$t: Sync`, answered at compile time by
+    /// autoref specialisation: the by-value impl applies only when the
+    /// bound holds, else method lookup falls back to the `&` impl.
+    macro_rules! is {
+        ($bound:ident, $t:ty) => {{
+            struct Probe<T>(std::marker::PhantomData<T>);
+            #[allow(dead_code)]
+            trait No {
+                fn yes(&self) -> bool {
+                    false
+                }
+            }
+            impl<T> No for &Probe<T> {}
+            #[allow(dead_code)]
+            trait Yes {
+                fn yes(&self) -> bool {
+                    true
+                }
+            }
+            impl<T: $bound> Yes for Probe<T> {}
+            (&Probe::<$t>(std::marker::PhantomData)).yes()
+        }};
+    }
+
+    #[test]
+    fn the_queue_is_neither_send_nor_sync() {
+        // The probe itself tells the two apart.
+        assert!(is!(Send, u8));
+        assert!(!is!(Send, Rc<u8>));
+        // A queue can hold any `'static` value, `Rc` included, so it must
+        // never cross or be shared between threads, whatever its host.
+        assert!(!is!(Send, Queue<()>));
+        assert!(!is!(Sync, Queue<()>));
     }
 
     #[test]

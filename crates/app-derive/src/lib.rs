@@ -17,8 +17,9 @@ pub fn derive_resource(input: TokenStream) -> TokenStream {
 
 /// Implements `Signal`, the only supported way to, the same way as
 /// `#[derive(Resource)]`: a typed slot for a plain type, `None` for a
-/// generic one, and a `'static` bound per type parameter. A type that
-/// derives both gets two cells, one per trait.
+/// generic one, and a `'static` bound per type parameter. Its cell is a
+/// `SignalCell`, numbered from the signal counter, where a resource's is
+/// a `SlotCell`. A type that derives both gets two cells, one per trait.
 #[proc_macro_derive(Signal)]
 pub fn derive_signal(input: TokenStream) -> TokenStream {
     derive_slot(input, "Signal")
@@ -55,18 +56,27 @@ fn derive_slot(input: TokenStream, trait_name: &str) -> TokenStream {
     }
     let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
 
+    // Each trait has its own cell type, numbered from its own counter.
+    let cell = Ident::new(
+        if trait_name == "Signal" {
+            "SignalCell"
+        } else {
+            "SlotCell"
+        },
+        Span::call_site(),
+    );
     let body = if input.generics.params.is_empty() {
         // One static per monomorphic type. A generic fn can't hold a
         // static per instantiation, hence the map path above.
         quote! {
-            fn __slot() -> ::core::option::Option<&'static #app::__private::SlotCell<Self>> {
-                static S: #app::__private::SlotCell<#name> = #app::__private::SlotCell::new();
+            fn __slot() -> ::core::option::Option<&'static #app::__private::#cell<Self>> {
+                static S: #app::__private::#cell<#name> = #app::__private::#cell::new();
                 ::core::option::Option::Some(&S)
             }
         }
     } else {
         quote! {
-            fn __slot() -> ::core::option::Option<&'static #app::__private::SlotCell<Self>> {
+            fn __slot() -> ::core::option::Option<&'static #app::__private::#cell<Self>> {
                 ::core::option::Option::None
             }
         }

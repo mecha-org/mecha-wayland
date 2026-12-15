@@ -73,10 +73,11 @@ pub mod __private {
     use std::sync::OnceLock;
     use std::sync::atomic::{AtomicU32, Ordering};
 
-    /// One type's slot number, taken from a counter on first use and
-    /// fixed for the life of the process: `next_slot` for a resource,
-    /// `next_signal_slot` for a signal. A type that is both has a cell
-    /// per trait.
+    /// One resource type's slot number, taken from the resource counter
+    /// on first use and fixed for the life of the process. A signal's
+    /// cell is a [`SignalCell`], a separate type numbered from the signal
+    /// counter, so each cell type has one counter and no caller picks
+    /// it. A type that is both has a cell per trait.
     ///
     /// Invariant in `T`, so a cell for one type never coerces to a cell
     /// for another. Two distinct `'static` types can be subtypes, such as
@@ -125,15 +126,36 @@ pub mod __private {
             Self(OnceLock::new(), PhantomData)
         }
 
-        /// The resource slot number.
+        /// The resource slot number, from the resource counter on first
+        /// use.
         pub fn get(&self) -> u32 {
-            self.get_or(next_slot)
+            *self.0.get_or_init(next_slot)
+        }
+    }
+
+    /// One signal type's slot number, taken from the signal counter on
+    /// first use and fixed for the life of the process: what
+    /// `#[derive(Signal)]` hands out. Its own type, apart from
+    /// [`SlotCell`], so a signal cell is never numbered from the resource
+    /// counter nor a resource cell from the signal one: the systems table
+    /// casts an erased fn back by this number, so it must name one signal
+    /// type. Invariant in `T`, as `SlotCell`.
+    pub struct SignalCell<T>(OnceLock<u32>, PhantomData<fn(T) -> T>);
+
+    impl<T> SignalCell<T> {
+        #[allow(clippy::new_without_default)]
+        pub const fn new() -> Self {
+            Self(OnceLock::new(), PhantomData)
         }
 
-        /// The slot number, numbered from `next` on first use. A cell is
-        /// numbered from one counter only.
-        pub fn get_or(&self, next: fn() -> u32) -> u32 {
-            *self.0.get_or_init(next)
+        /// The signal slot number, from the signal counter on first use.
+        pub fn get(&self) -> u32 {
+            *self.0.get_or_init(next_signal_slot)
+        }
+
+        /// The slot number if the cell has one yet; never numbers it.
+        pub(crate) fn numbered(&self) -> Option<u32> {
+            self.0.get().copied()
         }
     }
 
@@ -155,7 +177,7 @@ pub mod __private {
     ///
     /// When the numbers run out, after `u32::MAX` slots: a wrapped number
     /// would name a second type, so it never wraps.
-    pub fn next_signal_slot() -> u32 {
+    pub(crate) fn next_signal_slot() -> u32 {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         take(&NEXT, "signal")
     }

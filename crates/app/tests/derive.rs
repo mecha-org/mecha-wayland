@@ -43,19 +43,10 @@ struct Both;
 
 #[test]
 fn derived_signals_get_distinct_stable_slots() {
-    let a = SigA::__slot()
-        .unwrap()
-        .get_or(app::__private::next_signal_slot);
-    let b = SigB::__slot()
-        .unwrap()
-        .get_or(app::__private::next_signal_slot);
+    let a = SigA::__slot().unwrap().get();
+    let b = SigB::__slot().unwrap().get();
     assert_ne!(a, b);
-    assert_eq!(
-        a,
-        SigA::__slot()
-            .unwrap()
-            .get_or(app::__private::next_signal_slot)
-    );
+    assert_eq!(a, SigA::__slot().unwrap().get());
 }
 
 #[test]

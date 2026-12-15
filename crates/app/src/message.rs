@@ -38,8 +38,47 @@ pub trait Signal: 'static {
     /// The type's slot cell, written by `#[derive(Signal)]`: a static
     /// cell for a plain type, `None` for a generic type (the map path).
     /// No default, so only the derive implements the trait.
+    ///
+    /// A signal cell is numbered from the signal counter only, so its
+    /// slot names one signal type. Nothing outside the crate numbers it
+    /// from another counter:
+    ///
+    /// ```compile_fail,E0599
+    /// use app::Signal;
+    /// #[derive(Signal)]
+    /// struct A;
+    /// #[derive(Signal)]
+    /// struct B;
+    /// fn a_slot() -> u32 {
+    ///     A::__slot().unwrap().get()
+    /// }
+    /// B::__slot().unwrap().get_or(a_slot);
+    /// ```
+    ///
+    /// It is not a resource cell, which numbers from the resource
+    /// counter:
+    ///
+    /// ```compile_fail,E0308
+    /// use app::Signal;
+    /// #[derive(Signal)]
+    /// struct X;
+    /// let _: &app::__private::SlotCell<X> = X::__slot().unwrap();
+    /// ```
+    ///
+    /// And a resource cell can't stand in for one:
+    ///
+    /// ```compile_fail,E0053
+    /// use app::__private::SlotCell;
+    /// struct X;
+    /// static S: SlotCell<X> = SlotCell::new();
+    /// impl app::Signal for X {
+    ///     fn __slot() -> Option<&'static SlotCell<Self>> {
+    ///         Some(&S)
+    ///     }
+    /// }
+    /// ```
     #[doc(hidden)]
-    fn __slot() -> Option<&'static __private::SlotCell<Self>>
+    fn __slot() -> Option<&'static __private::SignalCell<Self>>
     where
         Self: Sized;
 }
@@ -179,7 +218,7 @@ impl<C: Component> Event for OnChanged<C> {}
 // listen to owner signals; delete in step remove OnChanged/PostTick.
 #[allow(deprecated)]
 impl<R: Resource> Signal for OnChanged<R> {
-    fn __slot() -> Option<&'static __private::SlotCell<Self>> {
+    fn __slot() -> Option<&'static __private::SignalCell<Self>> {
         None
     }
 }

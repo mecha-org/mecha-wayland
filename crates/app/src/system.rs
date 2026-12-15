@@ -25,8 +25,10 @@ type ErasedFn = fn();
 /// then a contiguous run of fn pointers: no hash or downcast per system.
 pub(crate) struct Systems {
     /// Indexed by signal slot; an empty row where nothing listens.
-    /// Signal slots are process-wide and dense, so the table grows to
-    /// the highest slot registered here.
+    /// Signal slots are process-wide, handed out in order of first use
+    /// across every app, so the table grows to the highest slot
+    /// registered here and may hold empty rows for types only another
+    /// app (or a `SignalCell::get`) numbered.
     table: Vec<Vec<ErasedFn>>,
     /// Slots of signal types with no slot cell. Filled by `add` from the
     /// signal counter; `slot` only looks up.
@@ -34,13 +36,6 @@ pub(crate) struct Systems {
     /// The type each row was registered for, checked on every cast.
     #[cfg(debug_assertions)]
     types: Vec<Option<TypeId>>,
-}
-
-/// The slot of a signal type's cell. The only way this module reads a
-/// signal cell: always from the signal counter, never the resource one,
-/// so a slot number names one signal type.
-fn cell_slot<S>(cell: &__private::SlotCell<S>) -> u32 {
-    cell.get_or(__private::next_signal_slot)
 }
 
 impl Systems {
@@ -57,7 +52,7 @@ impl Systems {
     /// sight. The same fn twice runs twice.
     pub fn add<S: Signal>(&mut self, system: System<S>) {
         let slot = match S::__slot() {
-            Some(cell) => cell_slot(cell),
+            Some(cell) => cell.get(),
             None => *self
                 .generic
                 .entry(TypeId::of::<S>())
@@ -82,11 +77,13 @@ impl Systems {
         self.table[index].push(erased);
     }
 
-    /// `S`'s slot if this table has a row for it. Only looks up: a
-    /// generic type is never entered in the map here, and no row grows.
+    /// `S`'s slot if this table has a row for it. Only looks up: a plain
+    /// type's cell is read, never numbered (a type with no number has no
+    /// row anywhere, as `add` numbers it), a generic type is never
+    /// entered in the map, and no row grows.
     pub fn slot<S: Signal>(&self) -> Option<u32> {
         let slot = match S::__slot() {
-            Some(cell) => cell_slot(cell),
+            Some(cell) => cell.numbered()?,
             None => *self.generic.get(&TypeId::of::<S>())?,
         };
         ((slot as usize) < self.table.len()).then_some(slot)
@@ -204,10 +201,13 @@ mod tests {
     }
 
     #[test]
-    fn lookup_never_assigns() {
+    fn lookup_never_numbers() {
         let s = Systems::new();
         assert_eq!(s.slot::<Never>(), None);
+        assert_eq!(Never::__slot().unwrap().numbered(), None, "cell unnumbered");
         assert_eq!(s.slot::<GenericNever<u8>>(), None);
+        assert!(s.generic.is_empty(), "map untouched");
+        assert!(s.table.is_empty(), "no row");
     }
 
     #[test]

@@ -398,7 +398,7 @@ impl App {
 
     /// Fetch one or more columns and resources as views: `&C` for a
     /// [`Comps`](crate::Comps), `&mut C` for a [`CompsMut`](crate::CompsMut),
-    /// [`Res<R>`](crate::Res) for a `&R`, [`ResMut<R>`](crate::ResMut) for a
+    /// [`Res<R>`](crate::Res) for a [`ResourceRef`](crate::ResourceRef), [`ResMut<R>`](crate::ResMut) for a
     /// [`ResourceMut`](crate::ResourceMut), or a tuple of up to six of
     /// those.
     ///

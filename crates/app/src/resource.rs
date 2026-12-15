@@ -279,6 +279,10 @@ impl Entry {
 ///
 /// It is the revision the resource had when it was read: nothing can
 /// write the resource while the handle borrows the app.
+///
+/// Only writes through a [`ResourceMut`] (and inserts) take a revision.
+/// A change made through interior mutability (`Cell`, `RefCell`) behind
+/// a shared reference takes none, so `changed_since` does not see it.
 pub struct ResourceRef<'a, R> {
     value: &'a R,
     revision: Revision,

@@ -106,7 +106,8 @@
 //!
 //! App-wide data outside the tree: one value per [`Resource`] type,
 //! inserted with [`App::insert_resource`] or, for a `Default` type,
-//! [`App::init_resource`]. Reads are plain references; writes go through
+//! [`App::init_resource`]. Reads hand out a [`ResourceRef`] (derefs to
+//! `R`); writes go through
 //! a [`ResourceMut`] guard whose first `DerefMut` records the resource as
 //! changed, and each tick's `PostTick` drain turns that record into one
 //! [`OnChanged<R>`](OnChanged) signal. A query names resources beside

@@ -238,7 +238,7 @@ mod sealed {
     pub trait Sealed {}
 }
 
-/// Names a resource inside a query, shared: yields `&R`. A lifetime-free
+/// Names a resource inside a query, shared: yields a [`ResourceRef`]. A lifetime-free
 /// marker so it fits a turbofish. Plain `&R` cannot be an element: a
 /// blanket impl for resources would overlap the one for components,
 /// since a type may be both.
@@ -248,7 +248,7 @@ pub struct Res<R: Resource>(PhantomData<fn() -> R>);
 pub struct ResMut<R: Resource>(PhantomData<fn() -> R>);
 
 /// What [`App::query`](crate::App::query) fetches: `&C` for a
-/// [`Comps`], `&mut C` for a [`CompsMut`], [`Res<R>`] for a `&R`,
+/// [`Comps`], `&mut C` for a [`CompsMut`], [`Res<R>`] for a [`ResourceRef`],
 /// [`ResMut<R>`] for a [`ResourceMut`], or a tuple of one to six of those
 /// for a tuple of views. Sealed; the impls here are the whole set.
 ///
@@ -260,7 +260,7 @@ pub trait Query: sealed::Sealed {
     /// The views [`App::query`](crate::App::query) returns.
     type Out<'a>;
     /// The values and guards [`App::fetch`](crate::App::fetch) returns
-    /// for one node: `&C`, [`CompMut<C>`], `&R`, [`ResourceMut<R>`].
+    /// for one node: `&C`, [`CompMut<C>`], [`ResourceRef<R>`], [`ResourceMut<R>`].
     type One<'a>;
 
     #[doc(hidden)]

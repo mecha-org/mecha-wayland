@@ -581,14 +581,18 @@ impl App {
     /// Queue `signal` for the systems registered for `S`. Nothing runs
     /// until [`App::flush`]. If no system is registered for `S` right
     /// now the signal is dropped here, so unlistened traffic costs one
-    /// hash; a system registered between the send and the flush still
-    /// runs, because the job looks the run up when it runs.
+    /// slot lookup; a system registered between the send and the flush
+    /// still runs, because the job reads the run by slot when it runs.
     pub fn signal<S: Signal>(&mut self, signal: S) {
-        if !self.systems.has::<S>() {
+        let Some(slot) = self.systems.slot::<S>() else {
+            return;
+        };
+        if !self.systems.heard(slot) {
             return;
         }
-        self.signals
-            .push_back(Box::new(move |app: &mut App| run_signal(app, &signal)));
+        self.signals.push_back(Box::new(move |app: &mut App| {
+            run_signal(app, slot, &signal)
+        }));
     }
 
     // ── events ───────────────────────────────────────────────────────────
@@ -740,11 +744,11 @@ fn default_runner(mut app: App) -> ExitCode {
     }
 }
 
-/// Run `signal` through every system for `S`, by index, so a system
-/// registered during the pass runs in it.
-fn run_signal<S: Signal>(app: &mut App, signal: &S) {
+/// Run `signal` through every system in `slot`, `S`'s slot, by index, so
+/// a system registered during the pass runs in it.
+fn run_signal<S: 'static>(app: &mut App, slot: u32, signal: &S) {
     let mut i = 0;
-    while let Some(system) = app.systems.get::<S>(i) {
+    while let Some(system) = app.systems.get::<S>(slot, i) {
         system(app, signal);
         i += 1;
     }

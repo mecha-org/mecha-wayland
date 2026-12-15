@@ -516,8 +516,9 @@ impl<R: Resource> Query for ResMut<R> {
 /// slice front to back, so every borrow is a disjoint sub-slice.
 /// Resources: one pass over the entries in slot order, handing each
 /// entry to the one exclusive element that wants it, or sharing it among
-/// the elements that do. A few slot compares per resource; no unsafe
-/// either way.
+/// the elements that do. A few slot compares per resource. Columns need
+/// no unsafe; each resource view relies on `downcast_*_unchecked`'s
+/// precondition, met because an element gets the entry at its own slot.
 ///
 /// # Panics
 ///

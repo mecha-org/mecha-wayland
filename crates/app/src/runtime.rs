@@ -508,7 +508,8 @@ impl App {
         self
     }
 
-    /// Whether an `R` is present. One hash; the getters panic instead.
+    /// Whether an `R` is present: one slot index, through a map lookup
+    /// only for a generic type. The getters panic instead.
     pub fn has_resource<R: Resource>(&self) -> bool {
         self.resources.has::<R>()
     }

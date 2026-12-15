@@ -19,7 +19,8 @@ use std::ptr::NonNull;
 /// A type may be a `Component` and a `Resource` at once; the two are
 /// separate values with separate change tracking.
 ///
-/// Derive it: `#[derive(Resource)]` is the only way to implement it.
+/// Derive it: `#[derive(Resource)]` is the only supported way to implement
+/// it.
 ///
 /// ```
 /// # use app::Resource;

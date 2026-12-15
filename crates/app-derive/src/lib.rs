@@ -6,8 +6,8 @@ use proc_macro2::{Ident, Span, TokenStream as TokenStream2};
 use quote::quote;
 use syn::{DeriveInput, parse_macro_input};
 
-/// Implements `Resource`, the only way to: its hidden method has no
-/// default. A plain type gets a typed slot, a static cell numbered on
+/// Implements `Resource`, the only supported way to: its hidden method
+/// has no default. A plain type gets a typed slot, a static cell numbered on
 /// first use; a generic type gets `None`, so it takes the map path. Each
 /// type parameter gets a `'static` bound, as `Resource: 'static`.
 #[proc_macro_derive(Resource)]

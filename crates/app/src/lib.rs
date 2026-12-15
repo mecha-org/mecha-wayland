@@ -266,6 +266,7 @@ mod message;
 mod module;
 mod nodes;
 mod query;
+mod queue;
 mod resource;
 mod revision;
 mod runtime;

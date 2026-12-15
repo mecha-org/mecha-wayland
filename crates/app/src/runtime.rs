@@ -10,6 +10,7 @@ use crate::handler::{Handler, HandlerColumns, Targets, dispatch, dispatch_first}
 use crate::message::{Emitted, Moved, OnChanged, PostTick, Removed, Spawned, Tick};
 use crate::nodes::{Node, Nodes};
 use crate::query::{CompMut, Data, Query};
+use crate::queue::{Host, Queue};
 use crate::resource::{ResourceMut, ResourceRef, Resources};
 use crate::slots::Slots;
 use crate::system::{System, Systems};
@@ -17,8 +18,8 @@ use crate::tree::Tree;
 use crate::widgets::{Root, Widgets};
 use crate::{Build, Bundle, Event, Handle, Module, NodeId, Resource, Revision, Signal, Widget};
 
-/// A queued unit of work: a signal or an event with its dispatch baked
-/// in, so the queue needs no knowledge of the concrete type.
+/// A queued event with its dispatch baked in, so the queue needs no
+/// knowledge of the concrete type. Signals have their own inline queue.
 pub(crate) type Job = Box<dyn FnOnce(&mut App)>;
 
 /// The runtime: a tree of nodes, each backed by a widget stored in a
@@ -30,8 +31,8 @@ pub(crate) type Job = Box<dyn FnOnce(&mut App)>;
 /// per type, no slot. The tree is never empty: [`App::new`]
 /// creates the root, which is its own parent and cannot be removed.
 ///
-/// Messages are queued, never run inline: [`App::signal`] and
-/// [`App::emit`] push jobs, [`App::flush`] runs them.
+/// Messages are queued, never run inline: [`App::signal`] pushes onto the
+/// signal queue, [`App::emit`] pushes a job, [`App::flush`] runs them.
 pub struct App {
     slots: Slots,
     nodes: Nodes,
@@ -44,8 +45,9 @@ pub struct App {
     pub(crate) handlers: HandlerColumns,
     /// Events wait here. Drained before every signal.
     events: VecDeque<Job>,
-    /// Signals wait here. One runs per round of `flush`.
-    signals: VecDeque<Job>,
+    /// Signals wait here, in one buffer for every type. One runs per
+    /// round of `flush`.
+    signals: Queue<App>,
     /// What [`App::has_pending_work`] asks: one check per component, one
     /// per resource (counting only while a system listens for it), and the
     /// ones modules add with [`App::pending_check`].
@@ -72,7 +74,7 @@ impl App {
             systems: Systems::new(),
             handlers: HandlerColumns::new(),
             events: VecDeque::new(),
-            signals: VecDeque::new(),
+            signals: Queue::new(),
             pending: Vec::new(),
             runner: None,
         };
@@ -582,7 +584,7 @@ impl App {
     /// until [`App::flush`]. If no system is registered for `S` right
     /// now the signal is dropped here, so unlistened traffic costs one
     /// slot lookup; a system registered between the send and the flush
-    /// still runs, because the job reads the run by slot when it runs.
+    /// still runs, because the run reads the systems by slot when it runs.
     pub fn signal<S: Signal>(&mut self, signal: S) {
         let Some(slot) = self.systems.slot::<S>() else {
             return;
@@ -590,9 +592,7 @@ impl App {
         if !self.systems.heard(slot) {
             return;
         }
-        self.signals.push_back(Box::new(move |app: &mut App| {
-            run_signal(app, slot, &signal)
-        }));
+        self.signals.push(slot, signal);
     }
 
     // ── events ───────────────────────────────────────────────────────────
@@ -655,9 +655,8 @@ impl App {
             while let Some(job) = self.events.pop_front() {
                 job(self);
             }
-            match self.signals.pop_front() {
-                Some(job) => job(self),
-                None => break,
+            if !Queue::run_next(self) {
+                break;
             }
         }
     }
@@ -741,6 +740,16 @@ impl App {
 fn default_runner(mut app: App) -> ExitCode {
     loop {
         app.tick();
+    }
+}
+
+impl Host for App {
+    fn queue(&mut self) -> &mut Queue<Self> {
+        &mut self.signals
+    }
+
+    fn run<S: 'static>(&mut self, slot: u32, value: S) {
+        run_signal(self, slot, &value);
     }
 }
 

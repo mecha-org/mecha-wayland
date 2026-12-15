@@ -1,6 +1,11 @@
 //! Modules: `install` against the app in call order, chaining, the runner
 //! a module sets, and `OnChanged<C>` end to end.
 
+// TODO(revisions): the OnChanged<Layout> section tests the component drain end to end ->
+// delete it in step remove OnChanged/PostTick, replaced by component revisions tests (and
+// Resized tests for per-node handlers); then delete this allow and fix the //! doc.
+#![allow(deprecated)]
+
 use std::cell::RefCell;
 use std::process::ExitCode;
 

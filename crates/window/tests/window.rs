@@ -1,6 +1,11 @@
 //! Windows as nodes: the widget, membership, the live list, resize, scale,
 //! and the frame request loop, end to end on an `App`.
 
+// TODO(revisions): `log_windows_changed` counts `OnChanged<Windows>` (once per tick) ->
+// remove OnChanged/PostTick: rewrite the asserts to compare `resource_revision::<Windows>()`
+// across ticks (no consumer watches `Windows`, so no owner signal needed).
+#![allow(deprecated)]
+
 use std::cell::RefCell;
 
 use app::prelude::*;

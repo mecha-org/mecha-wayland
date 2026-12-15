@@ -377,6 +377,11 @@ fn cap(text: &str, cursor: usize) -> (String, usize) {
 
 /// The keyboard focus moved off the focused widget: it blurs, through its
 /// own `InputFocus` handler and [`on_focus`].
+// TODO(revisions): waits for any KeyboardFocus write to blur a field that lost focus -> step
+// "owner signals": interactivity owns KeyboardFocus; make its only write path a setter (e.g.
+// `set_keyboard_focus(app, ..)`, replacing `KeyboardFocus::focus`/`blur`) that emits
+// `KeyboardFocusChanged { from, to }`, and listen to that here.
+#[allow(deprecated)]
 fn on_keyboard_focus(app: &mut App, _: &OnChanged<KeyboardFocus>) {
     let Some(focused) = app.resource::<TextInput>().focused else {
         return;

@@ -1,6 +1,10 @@
 //! Signals and systems, events and handlers, the queues, and the flush
 //! order.
 
+// TODO(revisions): only tick_sends_tick_then_post_tick_and_flushes uses PostTick -> in step
+// remove OnChanged/PostTick rewrite it as "tick sends Tick and flushes", then delete this allow.
+#![allow(deprecated)]
+
 use std::cell::RefCell;
 use std::process::ExitCode;
 

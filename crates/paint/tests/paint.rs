@@ -1,6 +1,11 @@
 //! Paint end to end: the module installed on an `App`, paints written,
 //! ticks taken, `OnChanged<Paint>` observed.
 
+// TODO(revisions): the tests assert OnChanged<Paint> reports (log_changed) -> component
+// revisions: rewrite them to check Paint revisions with changed_since, or delete in step
+// remove OnChanged/PostTick.
+#![allow(deprecated)]
+
 use std::cell::{Cell, RefCell};
 
 use app::prelude::*;

@@ -201,6 +201,11 @@ pub(crate) fn on_layout_done(app: &mut App, done: &LayoutDone) {
 /// Settings are read here, when a target changes: a new duration, easing or
 /// a zero duration takes effect from the next move, and a running transition
 /// keeps the settings it started with.
+// TODO(revisions): waits for OnChanged<ComputedLayout> collected across ticks -> Resized: the
+// layout pass lists the nodes it sends Resized to in `LayoutDone` and `on_layout_done` reconciles
+// them at frame time; drop this system. Whether LayoutDone carries the list or animation listens:
+// decide in step Resized.
+#[allow(deprecated)]
 pub(crate) fn on_target_changed(app: &mut App, changed: &Emitted<OnChanged<ComputedLayout>>) {
     let now = app.resource::<Time>().now();
     let mut windows = Vec::new();
@@ -250,6 +255,10 @@ pub(crate) fn on_target_changed(app: &mut App, changed: &Emitted<OnChanged<Compu
 
 /// Drop `Transition`'s change records, announce `Layout` writes made after
 /// the normal drain, and request the frames.
+// TODO(revisions): re-emits OnChanged<Layout> by hand because the PostTick drain already ran ->
+// frame pipeline on revisions: render compares `Layout` component revisions when it draws, so drop
+// the emit; the take_changed::<Transition> drop goes in remove OnChanged/PostTick.
+#[allow(deprecated)]
 fn finish(app: &mut App, windows: Vec<NodeId>) {
     // Transition is private bookkeeping, not a consumer-facing change event.
     app.take_changed::<Transition>().for_each(drop);

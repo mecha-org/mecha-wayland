@@ -1,6 +1,11 @@
 //! Work a pass leaves behind runs before the runner blocks, not at the
 //! next unrelated wake.
 
+// TODO(revisions): tests that a write after its drain (PostTick system -> OnChanged<Late>) is
+// heard before the runner blocks -> rewrite in step frame pipeline on revisions as "a revision
+// bumped after the runner's check is seen before it blocks", or delete if that goes.
+#![allow(deprecated)]
+
 use std::sync::{Mutex, mpsc};
 use std::time::{Duration, Instant};
 

@@ -260,6 +260,10 @@ fn on_manager(app: &mut App, e: &ZwlrForeignToplevelManagerV1Event) {
 
 /// One `ToplevelsChanged` for everything the events of this dispatch
 /// changed.
+// TODO(revisions): `PostTick` coalesces the `dirty` flag into one `ToplevelsChanged` per dispatch
+// -> owner signals: `on_handle` signals `ToplevelsChanged` at the protocol's `done`/`closed`
+// and `dirty` goes; whether per-dispatch coalescing is still wanted, decide in step owner signals.
+#[allow(deprecated)]
 fn on_post_tick(app: &mut App, _: &PostTick) {
     let dirty = std::mem::take(&mut app.resource_mut::<Toplevels>().dirty);
     if dirty {

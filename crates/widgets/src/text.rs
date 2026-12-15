@@ -4,6 +4,9 @@
 use std::borrow::Cow;
 use std::ops::Range;
 
+// TODO(revisions): `OnChanged` is imported only for the ComputedLayout handler in `build` ->
+// import `Resized` instead in step "Resized".
+#[allow(deprecated)]
 use app::{Build, Context, Handle, OnChanged, Spawner, Widget};
 use atlas::{Atlas, FontId, Rescaled};
 use geometry::{Color, Point, Size};
@@ -222,6 +225,10 @@ impl Build for TextBuilder {
 
 impl Widget for Text {
     type Builder = TextBuilder;
+    // TODO(revisions): the OnChanged<ComputedLayout> handler waits for a width change to refit
+    // wrapped/ellipsized text -> listen to `Resized` (step "Resized"); keep the last_width guard
+    // or drop it if Resized carries the old/new content size.
+    #[allow(deprecated)]
     fn build(b: TextBuilder, me: Handle<Text>, s: &mut Spawner<'_, Text>) -> Text {
         *s.component_mut::<LayoutStyle>(me).unwrap() = b.style;
         let (paint, m) = {

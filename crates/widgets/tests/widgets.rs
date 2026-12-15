@@ -2,6 +2,11 @@
 //! `Context` setters exercised, `OnChanged<Paint>`/`OnChanged<ComputedLayout>`
 //! observed.
 
+// TODO(revisions): these tests log Emitted<OnChanged<Paint>>/<ComputedLayout> to prove writes
+// (and no-op writes) -> rewrite Paint checks on component revisions (step "component
+// revisions") and layout checks on `Resized` (step "Resized"); delete what no longer applies.
+#![allow(deprecated)]
+
 use std::cell::RefCell;
 
 use app::prelude::*;

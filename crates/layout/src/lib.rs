@@ -72,6 +72,9 @@ mod tree;
 
 use std::fmt;
 
+// TODO(revisions): `PostTick` is only imported to schedule `pass` -> frame pipeline on revisions:
+// run `pass` on `window::Frame` and drop this import; the allow goes with it.
+#[allow(deprecated)]
 use app::{App, Component, Module, Moved, NodeId, PostTick, Removed, Resource, Signal, Spawned};
 use geometry::{Insets, Point, Rect, Size};
 use taffy::AvailableSpace;
@@ -354,6 +357,11 @@ impl Module for LayoutModule {
 
 /// The `PostTick` system: take the change records, lay out the dirty
 /// roots, signal `LayoutDone`.
+// TODO(revisions): `pass` waits for PostTick and drains
+// take_changed::<LayoutStyle/Measure/LayoutRoot> -> frame pipeline on revisions: run on
+// `window::Frame`, find dirty roots by comparing component revisions with the last pass's; send
+// Resized to nodes whose ComputedLayout moved (step Resized).
+#[allow(deprecated)]
 fn pass(app: &mut App, _: &PostTick) {
     drain(app);
     let roots = take_dirty_roots(app);

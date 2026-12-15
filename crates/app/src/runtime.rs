@@ -4,6 +4,9 @@ use std::process::ExitCode;
 use crate::component::{Component, Components};
 use crate::context::Context;
 use crate::handler::{Handler, HandlerColumns, Targets, dispatch, dispatch_first};
+// TODO(revisions): imports OnChanged/PostTick for the drains and tick() -> drop both from
+// this import in step remove OnChanged/PostTick, then delete this allow.
+#[allow(deprecated)]
 use crate::message::{Emitted, Moved, OnChanged, PostTick, Removed, Spawned, Tick};
 use crate::nodes::{Node, Nodes};
 use crate::query::{CompMut, Data, Query};
@@ -344,6 +347,10 @@ impl App {
     /// # Panics
     ///
     /// If `C` is already registered.
+    // TODO(revisions): installs component_pending::<C> and the drain_changed::<C> PostTick
+    // system -> in step remove OnChanged/PostTick delete both lines so this only allocates the
+    // column (component revisions add the stamps); fix the doc comment too.
+    #[allow(deprecated)]
     pub fn register_component<C: Component>(&mut self) -> &mut Self {
         self.components.register::<C>(self.slots.len());
         self.pending.push(component_pending::<C>);
@@ -486,6 +493,10 @@ impl App {
     /// installs the [`PostTick`] system that turns the changed record into
     /// an [`OnChanged<R>`](crate::OnChanged) signal each tick; a replace
     /// does not install it again, since systems are never removed.
+    // TODO(revisions): first insert installs resource_pending::<R> and drain_resource_changed::<R>
+    // -> delete the `if old.is_none()` block in step remove OnChanged/PostTick (the write stamp
+    // already records the change); fix the doc comment too.
+    #[allow(deprecated)]
     pub fn insert_resource<R: Resource>(&mut self, value: R) -> Option<R> {
         let old = self.resources.insert(value);
         if old.is_none() {
@@ -500,6 +511,9 @@ impl App {
     /// present, so a module can call it for a resource an earlier module
     /// may already have provided. Installs the same drain as
     /// [`App::insert_resource`] when it inserts.
+    // TODO(revisions): installs the same resource drain as insert_resource -> delete the two
+    // pushes in step remove OnChanged/PostTick, leaving `self.resources.init::<R>()`.
+    #[allow(deprecated)]
     pub fn init_resource<R: Resource + Default>(&mut self) -> &mut Self {
         if self.resources.init::<R>() {
             self.pending.push(resource_pending::<R>);
@@ -674,6 +688,9 @@ impl App {
     /// One step of the loop: queue [`Tick`], queue [`PostTick`], flush.
     /// `Tick`'s systems run, then everything they caused, then `PostTick`'s
     /// systems, then everything those caused.
+    // TODO(revisions): tick() queues PostTick for the drains -> delete `self.signal(PostTick)` in
+    // step remove OnChanged/PostTick; tick() then sends only Tick and flushes (fix the docs).
+    #[allow(deprecated)]
     pub fn tick(&mut self) {
         self.signal(Tick);
         self.signal(PostTick);
@@ -752,6 +769,9 @@ fn run_event<E: Event>(app: &mut App, event: E, targets: Targets) {
 /// and, if anything came out, emit once to all of it. On `PostTick`
 /// rather than `Tick` so that writes by every `Tick` system, whenever it
 /// was registered, and by every event `Tick` caused, fire in this tick.
+// TODO(revisions): the PostTick drain behind OnChanged<C> -> delete in step remove
+// OnChanged/PostTick, with take_changed once unused (component revisions replace it).
+#[allow(deprecated)]
 fn drain_changed<C: Component>(app: &mut App, _: &PostTick) {
     let ids: Vec<NodeId> = app.take_changed::<C>().collect();
     if !ids.is_empty() {
@@ -766,6 +786,10 @@ fn component_pending<C: Component>(app: &App) -> bool {
 
 /// Whether `R` was written since its drain and a system listens for it.
 /// Unheard, its drain delivers nothing, so the write leaves no work.
+// TODO(revisions): has_pending_work's check for an unheard OnChanged<R> -> delete in step
+// remove OnChanged/PostTick; how the runner then sees a write after its check ("flush until
+// quiet") is open, decide in step frame pipeline on revisions.
+#[allow(deprecated)]
 fn resource_pending<R: Resource>(app: &App) -> bool {
     app.systems.has::<OnChanged<R>>() && app.resources.is_changed::<R>()
 }
@@ -773,6 +797,9 @@ fn resource_pending<R: Resource>(app: &App) -> bool {
 /// The `PostTick` system behind `OnChanged<R>`: clear the record and, if
 /// it was set, signal once. On `PostTick` for the same reason as
 /// `drain_changed`.
+// TODO(revisions): the PostTick drain behind OnChanged<R> -> delete in step remove
+// OnChanged/PostTick, with take_resource_changed once unused.
+#[allow(deprecated)]
 fn drain_resource_changed<R: Resource>(app: &mut App, _: &PostTick) {
     if app.take_resource_changed::<R>() {
         app.signal(OnChanged::<R>::new());

@@ -1,5 +1,8 @@
 use std::time::Instant;
 
+// TODO(revisions): `OnChanged` is imported only for `on_paint_changed` -> remove with it in
+// component revisions.
+#[allow(deprecated)]
 use app::{App, Component, Emitted, OnChanged, Spawned};
 use geometry::{Color, Corners, Insets};
 use paint::{Paint, Quad};
@@ -96,6 +99,11 @@ pub(crate) fn on_spawned(app: &mut App, spawned: &Spawned) {
 }
 
 /// Reconcile only nodes whose target paint changed since the last `PostTick`.
+// TODO(revisions): waits for OnChanged<Paint> collected across ticks -> component revisions: on
+// `window::Frame` (before paint::on_frame) compare each node's `Paint` revision with a seen one
+// kept in PaintTransition; how to find candidates without scanning the window is open, decide in
+// step component revisions.
+#[allow(deprecated)]
 pub(crate) fn on_paint_changed(app: &mut App, changed: &Emitted<OnChanged<Paint>>) {
     let now = app.resource::<Time>().now();
     let mut windows = Vec::new();

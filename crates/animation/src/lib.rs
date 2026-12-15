@@ -233,6 +233,11 @@ impl SettingsComponent for PaintAnimationSettings {
 pub struct AnimationModule;
 impl Module for AnimationModule {
     /// Register displayed layouts and the systems in execution order.
+    // TODO(revisions): samples Time on PostTick and registers OnChanged handlers
+    // (on_target_changed, on_paint_changed) -> frame pipeline on revisions: sample Time on
+    // `window::Frame` only (it precedes layout and LayoutDone then) and drop those
+    // registrations with their systems (Resized / component revisions).
+    #[allow(deprecated)]
     fn install(self, app: &mut App) {
         // Nodes spawned before this module (at least the root) never send
         // it a `Spawned`; they start unresolved like any other.

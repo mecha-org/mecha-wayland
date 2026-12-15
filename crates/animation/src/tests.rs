@@ -176,6 +176,10 @@ fn marking_a_root_later_initializes_only_its_resolved_subtree() {
 }
 
 #[test]
+// TODO(revisions): asserts OnChanged<Layout> fires on first resolution -> rewrite in frame pipeline
+// on revisions: after one Frame, assert window's and panel's `Layout` component revisions moved
+// past the revision read before it.
+#[allow(deprecated)]
 fn first_resolved_layout_notifies_consumers_in_the_same_tick() {
     #[derive(Default, Resource)]
     struct Changes(Vec<Vec<NodeId>>);

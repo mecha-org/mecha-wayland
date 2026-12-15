@@ -87,6 +87,10 @@ mod tests {
     }
 
     #[test]
+    // TODO(revisions): tests Time sampling on PostTick -> frame pipeline on revisions: keep only
+    // the `window::Frame` half once PostTick sampling is dropped; delete the rest in remove
+    // OnChanged/PostTick.
+    #[allow(deprecated)]
     fn both_tick_and_frame_sample_the_clock() {
         let mut app = App::new();
         app.init_resource::<Time>()

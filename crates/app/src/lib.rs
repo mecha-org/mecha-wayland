@@ -244,6 +244,9 @@ pub use component::Component;
 pub use context::Context;
 pub use handler::Targets;
 pub use id::{Handle, NodeId};
+// TODO(revisions): re-exports the deprecated OnChanged/PostTick -> drop both names from this
+// list in step remove OnChanged/PostTick, then delete this allow.
+#[allow(deprecated)]
 pub use message::{Emitted, Event, Moved, OnChanged, PostTick, Removed, Signal, Spawned, Tick};
 pub use module::Module;
 pub use query::{CompMut, Comps, CompsMut, Data, Query, Res, ResMut};
@@ -257,6 +260,9 @@ pub use tree::Tree;
 pub use widgets::{Build, Widget};
 
 pub mod prelude {
+    // TODO(revisions): prelude re-exports OnChanged/PostTick -> drop both from the prelude in
+    // step remove OnChanged/PostTick, then delete this allow.
+    #[allow(deprecated)]
     pub use crate::{
         App, Build, Bundle, CompMut, Component, Comps, CompsMut, Context, Data, Emitted, Event,
         Handle, Module, Moved, NodeId, OnChanged, PostTick, Query, Removed, Res, ResMut, Resource,

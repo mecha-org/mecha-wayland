@@ -41,7 +41,17 @@ impl Signal for Tick {}
 /// [`Tick`], once everything `Tick` caused has run. The
 /// [`OnChanged`](crate::OnChanged) drains sit here, component and
 /// resource alike, so a tick's writes fire in the same tick.
+///
+/// Deprecated: readers that run every frame or tick compare
+/// [`Revision`](crate::Revision)s; state that changes rarely is announced
+/// by its owner with a named signal sent where it writes.
+#[deprecated(
+    note = "per-frame readers compare `Revision`s; rarely changing state sends a named signal from its owner"
+)]
 pub struct PostTick;
+// TODO(revisions): the PostTick signal itself -> delete PostTick and this impl in step
+// remove OnChanged/PostTick, once the drains and every PostTick system are gone.
+#[allow(deprecated)]
 impl Signal for PostTick {}
 
 /// A node was spawned. Queued by [`App::spawn`](crate::App::spawn) after
@@ -115,19 +125,39 @@ impl<E: Event> Signal for Emitted<E> {}
 /// `OnChanged<C>` handler fires on the next tick, since its drain
 /// already ran. Drains run in registration order: components in
 /// `register_component` order, resources in first-insert order.
+///
+/// Deprecated: readers that run every frame or tick compare
+/// [`Revision`](crate::Revision)s; state that changes rarely is announced
+/// by its owner with a named signal sent where it writes.
+#[deprecated(
+    note = "per-frame readers compare `Revision`s; rarely changing state sends a named signal from its owner"
+)]
 pub struct OnChanged<T: 'static>(PhantomData<fn() -> T>);
 
+// TODO(revisions): OnChanged's constructor -> delete with the type in step remove
+// OnChanged/PostTick.
+#[allow(deprecated)]
 impl<T: 'static> OnChanged<T> {
     pub fn new() -> Self {
         Self(PhantomData)
     }
 }
 
+// TODO(revisions): OnChanged's Default -> delete with the type in step remove
+// OnChanged/PostTick.
+#[allow(deprecated)]
 impl<T: 'static> Default for OnChanged<T> {
     fn default() -> Self {
         Self::new()
     }
 }
 
+// TODO(revisions): OnChanged<C> as a per-node event -> per-frame readers compare component
+// stamps (component revisions), ComputedLayout handlers move to Resized; delete in step
+// remove OnChanged/PostTick.
+#[allow(deprecated)]
 impl<C: Component> Event for OnChanged<C> {}
+// TODO(revisions): OnChanged<R> as a signal -> readers compare resource revisions or
+// listen to owner signals; delete in step remove OnChanged/PostTick.
+#[allow(deprecated)]
 impl<R: Resource> Signal for OnChanged<R> {}

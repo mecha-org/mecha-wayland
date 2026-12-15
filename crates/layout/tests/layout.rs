@@ -1,6 +1,12 @@
 //! Layout end to end: the module installed on an `App`, roots marked by
 //! hand, styles written, ticks taken, boxes read.
 
+// TODO(revisions): tests drive layout via tick (PostTick) and log
+// OnChanged<ComputedLayout/LayoutStyle> -> rewrite in frame pipeline on revisions: drive with
+// `window::Frame`, assert Resized instead of MOVED; drop RESTYLED (OnChanged<LayoutStyle> checks)
+// in remove OnChanged/PostTick.
+#![allow(deprecated)]
+
 use std::cell::RefCell;
 
 use app::prelude::*;

@@ -5,7 +5,7 @@ use std::marker::PhantomData;
 use std::ops::{Deref, DerefMut, Index};
 
 use crate::component::{AnyColumn, Column, Components};
-use crate::resource::{Entry, ResourceMut, Resources};
+use crate::resource::{Entry, ResourceMut, ResourceRef, Resources};
 use crate::slots::Slots;
 use crate::{Component, NodeId, Resource};
 
@@ -413,24 +413,24 @@ impl<C: Component> Element for &mut C {
 impl<R: Resource> sealed::Sealed for Res<R> {}
 impl<R: Resource> Element for Res<R> {
     const MUTABLE: bool = false;
-    type Out<'a> = &'a R;
+    type Out<'a> = ResourceRef<'a, R>;
 
     fn place(data: &Data<'_>) -> Place {
         Place::Resource(data.resources.slot_of::<R>())
     }
 
-    fn view<'a>(fetched: Fetched<'a>) -> &'a R {
+    fn view<'a>(fetched: Fetched<'a>) -> ResourceRef<'a, R> {
         let Inner::Resource { entry, .. } = fetched.inner else {
             unreachable!("a resource element is fetched from an entry")
         };
         // `fetch_places` hands this element the entry at its own place,
         // `slot_of::<R>()`.
-        entry.shared().downcast_ref_unchecked::<R>()
+        entry.shared().downcast_ref_with_revision_unchecked::<R>()
     }
 
-    type One<'a> = &'a R;
+    type One<'a> = ResourceRef<'a, R>;
 
-    fn one<'a>(fetched: Fetched<'a>, _id: NodeId) -> &'a R {
+    fn one<'a>(fetched: Fetched<'a>, _id: NodeId) -> ResourceRef<'a, R> {
         Self::view(fetched)
     }
 }
@@ -491,14 +491,14 @@ impl<C: Component> Query for &mut C {
 }
 
 impl<R: Resource> Query for Res<R> {
-    type Out<'a> = &'a R;
-    type One<'a> = &'a R;
+    type Out<'a> = ResourceRef<'a, R>;
+    type One<'a> = ResourceRef<'a, R>;
 
-    fn fetch<'a>(data: Data<'a>) -> &'a R {
+    fn fetch<'a>(data: Data<'a>) -> ResourceRef<'a, R> {
         <(Self,) as Query>::fetch(data).0
     }
 
-    fn fetch_one<'a>(data: Data<'a>, id: NodeId) -> &'a R {
+    fn fetch_one<'a>(data: Data<'a>, id: NodeId) -> ResourceRef<'a, R> {
         <(Self,) as Query>::fetch_one(data, id).0
     }
 }

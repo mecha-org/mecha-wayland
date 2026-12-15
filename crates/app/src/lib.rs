@@ -137,7 +137,7 @@
 //! let mut app = App::new();
 //! app.init_resource::<Frame>().system(advance).system(report);
 //! app.tick();
-//! assert_eq!(app.query::<Res<Frame>>(), &Frame(1));
+//! assert_eq!(*app.query::<Res<Frame>>(), Frame(1));
 //! ```
 //!
 //! # Quick start
@@ -249,7 +249,7 @@ pub use module::Module;
 pub use query::{CompMut, Comps, CompsMut, Data, Query, Res, ResMut};
 #[doc(hidden)]
 pub use resource::__private;
-pub use resource::{Resource, ResourceMut};
+pub use resource::{Resource, ResourceMut, ResourceRef};
 pub use revision::Revision;
 pub use runtime::{App, Spawner};
 pub use system::System;
@@ -260,6 +260,7 @@ pub mod prelude {
     pub use crate::{
         App, Build, Bundle, CompMut, Component, Comps, CompsMut, Context, Data, Emitted, Event,
         Handle, Module, Moved, NodeId, OnChanged, PostTick, Query, Removed, Res, ResMut, Resource,
-        ResourceMut, Revision, Signal, Spawned, Spawner, System, Targets, Tick, Tree, Widget,
+        ResourceMut, ResourceRef, Revision, Signal, Spawned, Spawner, System, Targets, Tick, Tree,
+        Widget,
     };
 }

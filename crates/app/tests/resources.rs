@@ -322,7 +322,7 @@ fn a_query_mixes_columns_and_resources() {
 fn a_single_resource_element_is_a_query() {
     let mut app = App::new();
     app.insert_resource(Score(4));
-    assert_eq!(app.query::<Res<Score>>(), &Score(4));
+    assert_eq!(*app.query::<Res<Score>>(), Score(4));
     app.query::<ResMut<Score>>().0 = 5;
     assert_eq!(app.resource::<Score>(), &Score(5));
 }
@@ -332,7 +332,7 @@ fn a_resource_may_repeat_when_every_occurrence_is_shared() {
     let mut app = App::new();
     app.insert_resource(Score(4));
     let (first, second) = app.query::<(Res<Score>, Res<Score>)>();
-    assert_eq!(first, second);
+    assert_eq!(*first, *second);
 }
 
 #[test]
@@ -422,14 +422,14 @@ fn fetch_holds_several_guards_on_one_node_at_once() {
 }
 
 #[test]
-fn fetch_shared_elements_are_plain_references_and_do_not_flag() {
+fn fetch_shared_elements_read_without_flagging() {
     let mut app = App::new();
     app.register_component::<Layout>();
     app.insert_resource(Score(3));
     app.take_resource_changed::<Score>();
     let a = app.spawn(app.root(), Leaf);
-    let (layout, score): (&Layout, &Score) = app.fetch::<(&Layout, Res<Score>)>(a);
-    assert_eq!((layout, score), (&Layout(0), &Score(3)));
+    let (layout, score) = app.fetch::<(&Layout, Res<Score>)>(a);
+    assert_eq!((layout, &*score), (&Layout(0), &Score(3)));
     assert!(app.take_changed::<Layout>().next().is_none());
     assert!(!app.take_resource_changed::<Score>());
 }
@@ -695,4 +695,14 @@ fn a_reader_sees_a_later_write_in_the_same_tick() {
     assert!(app.resource_revision::<Score>().changed_since(seen));
     let seen = app.revision();
     assert!(!app.resource_revision::<Score>().changed_since(seen));
+}
+
+#[test]
+fn res_carries_the_revision_of_the_last_write() {
+    let mut app = App::new();
+    app.insert_resource(Score(1));
+    let written = app.resource_revision::<Score>();
+    let s = app.query::<Res<Score>>();
+    assert_eq!(s.0, 1);
+    assert_eq!(s.revision(), written);
 }

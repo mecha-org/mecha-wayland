@@ -222,6 +222,17 @@ impl Entry {
         unsafe { ptr.cast::<R>().as_ref() }
     }
 
+    /// The value as an `R` with the revision of its last write.
+    ///
+    /// Precondition as for [`Entry::downcast_ref_unchecked`], which this
+    /// reads through.
+    pub(crate) fn downcast_ref_with_revision_unchecked<R: Resource>(&self) -> ResourceRef<'_, R> {
+        ResourceRef {
+            value: self.downcast_ref_unchecked::<R>(),
+            revision: self.revision,
+        }
+    }
+
     /// The write guard for the value as an `R`.
     ///
     /// Precondition, as for [`Entry::downcast_ref_unchecked`]: the caller
@@ -253,6 +264,42 @@ impl Entry {
             "an entry holds its slot's type"
         );
         ptr
+    }
+}
+
+/// Shared access to a resource from a query: derefs to `R` and carries
+/// the [`Revision`] of its last write.
+pub struct ResourceRef<'a, R> {
+    value: &'a R,
+    revision: Revision,
+}
+
+impl<R> ResourceRef<'_, R> {
+    /// The revision of the resource's last write.
+    pub fn revision(&self) -> Revision {
+        self.revision
+    }
+}
+
+impl<R> Clone for ResourceRef<'_, R> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<R> Copy for ResourceRef<'_, R> {}
+
+impl<R: std::fmt::Debug> std::fmt::Debug for ResourceRef<'_, R> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.value.fmt(f)
+    }
+}
+
+impl<R> Deref for ResourceRef<'_, R> {
+    type Target = R;
+
+    fn deref(&self) -> &R {
+        self.value
     }
 }
 

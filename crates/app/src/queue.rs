@@ -1,6 +1,7 @@
 //! The signal queue: one byte buffer of entries, each a runner, a slot
 //! and a value's bytes, run oldest first. No allocation per send; the
-//! buffer is cleared, keeping its capacity, whenever it runs dry.
+//! buffer is cleared, keeping its capacity, as its last entry is read
+//! out, so an empty queue is one length check.
 //!
 //! An entry is written by one `push::<S>` call, which stores the runner
 //! monomorphised for that same `S`, so a runner only ever sits in front
@@ -12,7 +13,8 @@
 //!
 //! For a `Queue` `q`, at all times between calls into it:
 //!
-//! 1. `q.head <= q.buf.len()`.
+//! 1. `q.head < q.buf.len()`, or both are 0: an empty queue has an
+//!    empty buffer.
 //! 2. `q.buf[q.head..]` is a sequence of whole entries, each written by
 //!    `push::<S>` for some `S` and not yet read: `[runner::<H, S>]`,
 //!    then the slot as a `u32`, then `size_of::<S>()` bytes holding an
@@ -20,7 +22,8 @@
 //!    (their values moved) and are never read again.
 //!
 //! A runner keeps them when it reads its value: it reads the `S` into a
-//! local and moves `head` past the entry before anything else runs, so
+//! local and moves `head` past the entry (clearing the buffer if that was
+//! the last one) before anything else runs, so
 //! `H::run` (which may push, reallocate, or run the queue itself) sees a
 //! queue that satisfies both again and holds no pointer into it.
 
@@ -106,17 +109,18 @@ impl<H: Host> Queue<H> {
         }
     }
 
+    #[inline]
     pub fn is_empty(&self) -> bool {
-        self.head == self.buf.len()
+        self.buf.is_empty()
     }
 
-    /// Run the oldest entry through `H::run`. When none is left, clear the
-    /// buffer (keeping its capacity) and return false.
+    /// Run the oldest entry through `H::run`. When none is left, return
+    /// false. The buffer was already cleared, keeping its capacity, when
+    /// its last entry was read out (invariant 1), so this is one check.
+    #[inline]
     pub fn run_next(host: &mut H) -> bool {
         let q = host.queue();
         if q.is_empty() {
-            q.buf.clear();
-            q.head = 0;
             return false;
         }
         let (runner, slot, at) = q.header();
@@ -154,7 +158,7 @@ impl<H> Queue<H> {
 impl<H> Drop for Queue<H> {
     /// Drop what is still queued, in send order, without running it.
     fn drop(&mut self) {
-        while self.head < self.buf.len() {
+        while !self.buf.is_empty() {
             let (runner, slot, at) = self.header();
             // SAFETY: as in `run_next`: `at` is the value offset of the
             // entry at `head`, whose runner matches its type.
@@ -182,6 +186,13 @@ unsafe fn runner<H: Host, S: 'static>(mut mode: Mode<'_, H>, slot: u32, at: usiz
     // ownership to `value`: the bytes are never read again (invariant 2).
     let value = unsafe { ptr::read_unaligned(q.buf.as_ptr().add(at).cast::<S>()) };
     q.head = at + size_of::<S>();
+    if q.head == q.buf.len() {
+        // The last entry: reset now, keeping the capacity, so an empty
+        // queue is an empty buffer (invariant 1). Only bytes already read
+        // out are discarded; `MaybeUninit<u8>` has no drop.
+        q.buf.clear();
+        q.head = 0;
+    }
     // `q` is dead from here: `H::run` gets the host with nothing borrowed
     // from or pointing into `buf`.
     match mode {

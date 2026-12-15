@@ -2,7 +2,8 @@
 //! `OnChanged<R>` signal, queries and fetches over both arenas, and the
 //! `Context` and `Spawner` surfaces.
 
-// TODO(revisions): the OnChanged<R> section and the drain-order test test the resource drain
+// TODO(revisions): the OnChanged<R> section, the drain-order test and the take_resource_changed
+// asserts test the resource drain and the changed bit
 // -> delete them in step remove OnChanged/PostTick (revision tests cover the stamps); then
 // delete this allow and fix the //! doc.
 #![allow(deprecated)]

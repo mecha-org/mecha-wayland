@@ -177,6 +177,7 @@ pub(crate) struct Entry {
     /// `Box::leak` of a `Box<R>` for the slot's `R`; `None` while the
     /// store holds nothing here.
     ptr: Option<NonNull<u8>>,
+    #[deprecated(note = "the revision replaces the changed bit")]
     changed: bool,
     /// The revision of the last write; default for never written.
     revision: Revision,
@@ -196,6 +197,8 @@ unsafe fn drop_box<R>(ptr: NonNull<u8>) {
 }
 
 impl Entry {
+    // TODO(revisions): the changed bit only feeds take_resource_changed and the OnChanged drain -> delete the bit, this code and this allow in step remove OnChanged/PostTick
+    #[allow(deprecated)]
     const EMPTY: Self = Self {
         ptr: None,
         changed: false,
@@ -237,6 +240,8 @@ impl Entry {
     ///
     /// Precondition, as for [`Entry::downcast_ref_unchecked`]: the caller
     /// found this entry at `R`'s slot. Panics if the entry is empty.
+    // TODO(revisions): the changed bit only feeds take_resource_changed and the OnChanged drain -> delete the bit, this code and this allow in step remove OnChanged/PostTick
+    #[allow(deprecated)]
     pub(crate) fn downcast_mut_unchecked<'a, R: Resource>(
         &'a mut self,
         counter: &'a Cell<u64>,
@@ -326,6 +331,7 @@ impl<R> Deref for ResourceRef<'_, R> {
 /// change. Use [`ResourceMut::set_if_neq`] when that matters.
 pub struct ResourceMut<'a, R> {
     value: &'a mut R,
+    #[deprecated(note = "the revision replaces the changed bit")]
     changed: &'a mut bool,
     revision: &'a mut Revision,
     /// The app's write counter, shared by every guard of one query.
@@ -335,6 +341,8 @@ pub struct ResourceMut<'a, R> {
 }
 
 impl<'a, R: Resource> ResourceMut<'a, R> {
+    // TODO(revisions): the changed bit only feeds take_resource_changed and the OnChanged drain -> delete the bit, this code and this allow in step remove OnChanged/PostTick
+    #[allow(deprecated)]
     pub(crate) fn new(
         value: &'a mut R,
         changed: &'a mut bool,
@@ -364,6 +372,8 @@ impl<'a, R: Resource> ResourceMut<'a, R> {
 
     /// Record a write: set the changed bit, and take the next revision
     /// the first time only.
+    // TODO(revisions): the changed bit only feeds take_resource_changed and the OnChanged drain -> delete the bit, this code and this allow in step remove OnChanged/PostTick
+    #[allow(deprecated)]
     fn mark(&mut self) {
         *self.changed = true;
         if !self.stamped {
@@ -473,6 +483,8 @@ impl Resources {
     }
 
     /// Box `value` into the empty `slot`.
+    // TODO(revisions): the changed bit only feeds take_resource_changed and the OnChanged drain -> delete the bit, this code and this allow in step remove OnChanged/PostTick
+    #[allow(deprecated)]
     fn put<R: Resource>(&mut self, slot: u32, value: R, changed: bool, revision: Revision) {
         let index = slot as usize;
         if self.entries.len() <= index {
@@ -575,12 +587,18 @@ impl Resources {
 
     /// Whether `R` was written since its last drain. Panics if `R` is not
     /// inserted.
+    #[deprecated(note = "compare `Revision`s: `app.resource::<R>().changed_since(seen)`")]
+    // TODO(revisions): the changed bit only feeds take_resource_changed and the OnChanged drain -> delete the bit, this code and this allow in step remove OnChanged/PostTick
+    #[allow(deprecated)]
     pub fn is_changed<R: Resource>(&self) -> bool {
         self.occupied_entry::<R>().changed
     }
 
     /// Clear the bit and return what it was. Panics if `R` is not
     /// inserted.
+    #[deprecated(note = "compare `Revision`s: `app.resource::<R>().changed_since(seen)`")]
+    // TODO(revisions): the changed bit only feeds take_resource_changed and the OnChanged drain -> delete the bit, this code and this allow in step remove OnChanged/PostTick
+    #[allow(deprecated)]
     pub fn take_changed<R: Resource>(&mut self) -> bool {
         let slot = self.slot_of::<R>();
         std::mem::take(&mut self.entries[slot as usize].changed)
@@ -679,6 +697,8 @@ mod tests {
     }
 
     #[test]
+    // TODO(revisions): tests the changed bit -> delete these asserts with the bit in step remove OnChanged/PostTick; the revision tests cover writes
+    #[allow(deprecated)]
     fn insert_returns_the_old_value_and_flags_both_times() {
         let mut rs = Resources::new();
         assert_eq!(rs.insert(Count(1)), None);
@@ -690,6 +710,8 @@ mod tests {
     }
 
     #[test]
+    // TODO(revisions): tests the changed bit -> delete these asserts with the bit in step remove OnChanged/PostTick; the revision tests cover writes
+    #[allow(deprecated)]
     fn init_inserts_unflagged_once() {
         let mut rs = Resources::new();
         assert!(!rs.has::<Count>());
@@ -713,6 +735,8 @@ mod tests {
     }
 
     #[test]
+    // TODO(revisions): tests the changed bit -> delete these asserts with the bit in step remove OnChanged/PostTick; the revision tests cover writes
+    #[allow(deprecated)]
     fn the_guard_flags_on_deref_mut_and_set_if_neq_on_difference() {
         let mut rs = Resources::new();
         rs.init::<Count>();
@@ -797,6 +821,8 @@ mod tests {
     }
 
     #[test]
+    // TODO(revisions): tests the changed bit -> delete these asserts with the bit in step remove OnChanged/PostTick; the revision tests cover writes
+    #[allow(deprecated)]
     fn a_generic_and_a_derived_type_coexist() {
         let mut rs = Resources::new();
         rs.insert(name("generic"));

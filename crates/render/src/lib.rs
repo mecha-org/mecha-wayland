@@ -500,6 +500,8 @@ fn note(app: &mut App, targets: &[NodeId]) {
 /// A removed window loses its scene; a removed subtree under a window
 /// left pixels behind, so its window gets a frame even when no sibling
 /// moved. A stale parent is skipped: its own `Removed` follows.
+// TODO(revisions): drains Scenes' changed record so the OnChanged drain skips it; nothing reads it -> delete this call with the bit in step remove OnChanged/PostTick
+#[allow(deprecated)]
 fn on_removed(app: &mut App, r: &Removed) {
     if r.parent == app.root() {
         if app.resource::<Scenes>().has(r.id) {
@@ -533,6 +535,8 @@ fn on_moved(app: &mut App, m: &Moved) {
 
 /// Rebuild the window's scene from the live `Layout` and
 /// `AnimatedPaint`. A stale id or a non-window is ignored. Nothing here raises `RequestFrame`.
+// TODO(revisions): drains Scenes' changed record so the OnChanged drain skips it; nothing reads it -> delete this call with the bit in step remove OnChanged/PostTick
+#[allow(deprecated)]
 fn on_frame(app: &mut App, f: &Frame) {
     let w = f.0;
     let Some(win) = app.widget::<Window>(w) else {

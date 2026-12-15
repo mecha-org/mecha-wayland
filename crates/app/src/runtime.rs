@@ -562,6 +562,9 @@ impl App {
     /// # Panics
     ///
     /// If no `R` was inserted or initialised.
+    #[deprecated(note = "compare `Revision`s: `app.resource::<R>().changed_since(seen)`")]
+    // TODO(revisions): deprecated itself; reads the changed bit -> delete it with the bit in step remove OnChanged/PostTick
+    #[allow(deprecated)]
     pub fn take_resource_changed<R: Resource>(&mut self) -> bool {
         self.resources.take_changed::<R>()
     }

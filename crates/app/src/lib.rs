@@ -115,11 +115,47 @@
 //! at once through their `fetch`.
 //!
 //! Every write also stamps the resource with the next [`Revision`] of
-//! the app's write counter. A reader remembers [`App::revision`] and
-//! later asks [`App::resource_revision`] whether it
-//! [`changed_since`](Revision::changed_since) then: one comparison, for
+//! the app's write counter, and every read hands out a [`ResourceRef`]
+//! that carries it. A reader remembers [`App::revision`] and later asks
+//! the handle whether the resource changed since: one comparison, for
 //! readers that run every frame or tick anyway. State that changes
 //! rarely is announced by its owner with a named signal instead.
+//!
+//! ```
+//! use app::prelude::*;
+//!
+//! #[derive(Default, Resource)]
+//! struct Theme(u32);
+//!
+//! /// The reader keeps the revision it last saw in its own state.
+//! #[derive(Default)]
+//! struct Reader { seen: Revision, redone: u32 }
+//!
+//! impl Reader {
+//!     fn on_frame(&mut self, app: &App) {
+//!         let now = app.revision();
+//!         if app.resource::<Theme>().changed_since(self.seen) {
+//!             self.redone += 1; // redo the work that depends on Theme
+//!         }
+//!         self.seen = now;
+//!     }
+//! }
+//!
+//! let mut app = App::new();
+//! app.init_resource::<Theme>();
+//! let mut reader = Reader::default();
+//! reader.on_frame(&app);
+//! assert_eq!(reader.redone, 0, "init is not a write");
+//! app.resource_mut::<Theme>().0 = 1;
+//! reader.on_frame(&app);
+//! reader.on_frame(&app);
+//! assert_eq!(reader.redone, 1, "once per write");
+//! ```
+//!
+//! A reader starts at `Revision::default()`, so its first check fires on
+//! the first real write. Work that must run once at startup runs when the
+//! reader is installed. To keep the value past one statement, bind the
+//! handle: `let theme = app.resource::<Theme>();`.
 //!
 //! ```
 //! use app::prelude::*;
@@ -131,7 +167,7 @@
 //!     app.resource_mut::<Frame>().0 += 1;
 //! }
 //! fn report(app: &mut App, _: &OnChanged<Frame>) {
-//!     assert_eq!(app.resource::<Frame>(), &Frame(1));
+//!     assert_eq!(&*app.resource::<Frame>(), &Frame(1));
 //! }
 //!
 //! let mut app = App::new();

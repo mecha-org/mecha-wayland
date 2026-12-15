@@ -220,7 +220,7 @@ impl<'a> Data<'a> {
 
     /// The app's `R`. See [`App::resource`](crate::App::resource). Panics
     /// if `R` is not inserted.
-    pub fn resource<R: Resource>(&self) -> &R {
+    pub fn resource<R: Resource>(&self) -> ResourceRef<'_, R> {
         self.resources.get::<R>()
     }
 

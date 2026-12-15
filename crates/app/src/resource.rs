@@ -267,8 +267,18 @@ impl Entry {
     }
 }
 
-/// Shared access to a resource from a query: derefs to `R` and carries
-/// the [`Revision`] of its last write.
+// TODO(revisions): an escape hatch is possible -> `into_ref(self) -> &'a R` (the handle
+// already holds the `&'a R`); undecided whether to include it: whoever uses it drops the
+// revision and can no longer ask `changed_since`. Until then, bind the handle:
+// `let theme = app.resource::<Theme>(); theme.name()`.
+
+/// Shared access to a resource: derefs to `R` and carries the
+/// [`Revision`] of its last write. Every read path hands one out:
+/// [`App::resource`](crate::App::resource), a query's `Res`, and the
+/// `resource` of a handler's or build's context.
+///
+/// It is the revision the resource had when it was read: nothing can
+/// write the resource while the handle borrows the app.
 pub struct ResourceRef<'a, R> {
     value: &'a R,
     revision: Revision,
@@ -278,6 +288,11 @@ impl<R> ResourceRef<'_, R> {
     /// The revision of the resource's last write.
     pub fn revision(&self) -> Revision {
         self.revision
+    }
+
+    /// Whether the resource was written after `seen`.
+    pub fn changed_since(&self, seen: Revision) -> bool {
+        self.revision.changed_since(seen)
     }
 }
 
@@ -339,6 +354,12 @@ impl<'a, R: Resource> ResourceMut<'a, R> {
     /// it has written.
     pub fn revision(&self) -> Revision {
         *self.revision
+    }
+
+    /// Whether the resource was written after `seen`, this guard's own
+    /// write included.
+    pub fn changed_since(&self, seen: Revision) -> bool {
+        self.revision.changed_since(seen)
     }
 
     /// Record a write: set the changed bit, and take the next revision
@@ -538,8 +559,8 @@ impl Resources {
     }
 
     /// Panics if `R` is not inserted.
-    pub fn get<R: Resource>(&self) -> &R {
-        self.entry::<R>().downcast_ref_unchecked()
+    pub fn get<R: Resource>(&self) -> ResourceRef<'_, R> {
+        self.entry::<R>().downcast_ref_with_revision_unchecked()
     }
 
     /// Panics if `R` is not inserted.
@@ -585,11 +606,6 @@ impl Resources {
     /// The last revision handed out.
     pub fn revision(&self) -> Revision {
         Revision(self.counter.get())
-    }
-
-    /// The revision of `R`'s last write. Panics if `R` is not inserted.
-    pub fn revision_of<R: Resource>(&self) -> Revision {
-        self.occupied_entry::<R>().revision
     }
 
     /// Free every value, last inserted first. If a drop panics, the rest
@@ -659,7 +675,7 @@ mod tests {
             c.0 += 1;
         }
         assert_eq!(app.revision(), crate::Revision(1));
-        assert_eq!(app.resource_revision::<Count>(), crate::Revision(1));
+        assert_eq!(app.resource::<Count>().revision(), crate::Revision(1));
     }
 
     #[test]
@@ -669,7 +685,7 @@ mod tests {
         assert!(rs.take_changed::<Count>());
         assert_eq!(rs.insert(Count(2)), Some(Count(1)));
         assert!(rs.take_changed::<Count>());
-        assert_eq!(rs.get::<Count>(), &Count(2));
+        assert_eq!(&*rs.get::<Count>(), &Count(2));
         assert!(!rs.take_changed::<Count>(), "take clears");
     }
 
@@ -682,7 +698,7 @@ mod tests {
         assert!(!rs.take_changed::<Count>(), "init does not flag");
         rs.get_mut::<Count>().0 = 3;
         assert!(!rs.init::<Count>(), "present: a no-op");
-        assert_eq!(rs.get::<Count>(), &Count(3));
+        assert_eq!(&*rs.get::<Count>(), &Count(3));
     }
 
     #[test]
@@ -690,8 +706,8 @@ mod tests {
         let mut rs = Resources::new();
         rs.insert(Count(1));
         rs.insert(name("a"));
-        assert_eq!(rs.get::<Count>(), &Count(1));
-        assert_eq!(rs.get::<Name>(), &name("a"));
+        assert_eq!(&*rs.get::<Count>(), &Count(1));
+        assert_eq!(&*rs.get::<Name>(), &name("a"));
         assert_ne!(rs.slot_of::<Count>(), rs.slot_of::<Name>());
         assert_eq!(rs.entries_mut().1.count(), 2);
     }
@@ -746,8 +762,8 @@ mod tests {
         a.insert(Count(1));
         assert!(!b.has::<Count>());
         b.insert(Count(2));
-        assert_eq!(a.get::<Count>(), &Count(1));
-        assert_eq!(b.get::<Count>(), &Count(2));
+        assert_eq!(&*a.get::<Count>(), &Count(1));
+        assert_eq!(&*b.get::<Count>(), &Count(2));
         assert_eq!(
             a.slot_of::<Count>(),
             b.slot_of::<Count>(),
@@ -763,8 +779,8 @@ mod tests {
         let mut rs = Resources::new();
         rs.insert(G(1u8));
         rs.insert(G(2u16));
-        assert_eq!(rs.get::<G<u8>>(), &G(1));
-        assert_eq!(rs.get::<G<u16>>(), &G(2));
+        assert_eq!(&*rs.get::<G<u8>>(), &G(1));
+        assert_eq!(&*rs.get::<G<u16>>(), &G(2));
         assert!(!rs.has::<G<u32>>());
         assert_ne!(rs.slot_of::<G<u8>>(), rs.slot_of::<G<u16>>());
     }
@@ -787,8 +803,8 @@ mod tests {
         rs.insert(Count(7));
         rs.get_mut::<Name>().0 = "written";
         rs.get_mut::<Count>().0 += 1;
-        assert_eq!(rs.get::<Name>(), &name("written"));
-        assert_eq!(rs.get::<Count>(), &Count(8));
+        assert_eq!(&*rs.get::<Name>(), &name("written"));
+        assert_eq!(&*rs.get::<Count>(), &Count(8));
         assert!(rs.take_changed::<Name>());
         assert!(!rs.is_changed::<Name>());
         assert!(rs.is_changed::<Count>(), "separate bits");

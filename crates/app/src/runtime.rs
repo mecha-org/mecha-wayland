@@ -10,7 +10,7 @@ use crate::handler::{Handler, HandlerColumns, Targets, dispatch, dispatch_first}
 use crate::message::{Emitted, Moved, OnChanged, PostTick, Removed, Spawned, Tick};
 use crate::nodes::{Node, Nodes};
 use crate::query::{CompMut, Data, Query};
-use crate::resource::{ResourceMut, Resources};
+use crate::resource::{ResourceMut, ResourceRef, Resources};
 use crate::slots::Slots;
 use crate::system::{System, Systems};
 use crate::tree::Tree;
@@ -534,7 +534,7 @@ impl App {
     ///
     /// If no `R` was inserted or initialised: a setup bug, the same class
     /// as an unregistered component.
-    pub fn resource<R: Resource>(&self) -> &R {
+    pub fn resource<R: Resource>(&self) -> ResourceRef<'_, R> {
         self.resources.get::<R>()
     }
 
@@ -552,16 +552,6 @@ impl App {
     /// [`Revision::changed_since`] later.
     pub fn revision(&self) -> Revision {
         self.resources.revision()
-    }
-
-    /// The revision of `R`'s last write; [`Revision::default`] if it was
-    /// only ever [`init`](App::init_resource)ed.
-    ///
-    /// # Panics
-    ///
-    /// If `R` is not inserted.
-    pub fn resource_revision<R: Resource>(&self) -> Revision {
-        self.resources.revision_of::<R>()
     }
 
     /// Whether `R` was written since the last call, clearing the record.
@@ -893,7 +883,7 @@ impl<W: Widget> Spawner<'_, W> {
     }
 
     /// See [`App::resource`]. Panics if `R` is not inserted.
-    pub fn resource<R: Resource>(&self) -> &R {
+    pub fn resource<R: Resource>(&self) -> ResourceRef<'_, R> {
         self.app.resource::<R>()
     }
 

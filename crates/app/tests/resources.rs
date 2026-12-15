@@ -31,7 +31,7 @@ fn take_log() -> Vec<String> {
 struct Score(u32);
 
 /// Not `Default`: must be inserted by value.
-#[derive(Debug, PartialEq, Resource)]
+#[derive(Debug, Clone, PartialEq, Resource)]
 struct Title(String);
 
 /// Never inserted by any test.
@@ -768,4 +768,13 @@ fn handlers_and_builds_read_through_the_same_handle() {
     app.emit(Poke, r);
     app.flush();
     assert_eq!(SEEN.with(|v| v.borrow().clone()), vec![first, second]);
+}
+
+#[test]
+fn clone_on_a_handle_clones_the_value() {
+    let mut app = App::new();
+    app.insert_resource(Title("a".into()));
+    let copy: Title = app.resource::<Title>().clone();
+    app.resource_mut::<Title>().0.push('b');
+    assert_eq!(copy, Title("a".into()));
 }

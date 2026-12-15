@@ -103,7 +103,7 @@ impl Drop for Kill {
 fn run_until(app: &mut App, done: impl Fn(&Log) -> bool) {
     for _ in 0..50 {
         app.tick();
-        if done(app.resource::<Log>()) {
+        if done(&app.resource::<Log>()) {
             return;
         }
         Ring::turn(app);

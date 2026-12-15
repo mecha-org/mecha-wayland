@@ -210,7 +210,7 @@ impl Case {
             d.target(w, h, &[]),
             d.target(w, h, &[]),
         );
-        d.upload(self.app.resource::<Atlas>());
+        d.upload(&self.app.resource::<Atlas>());
         d.draw(&a, &first);
         self.app.resource_mut::<Scenes>().presented(self.win);
 
@@ -227,7 +227,7 @@ impl Case {
             .expect("a scene")
             .clone();
         let whole = self.queue();
-        d.upload(self.app.resource::<Atlas>());
+        d.upload(&self.app.resource::<Atlas>());
         d.shift(&a, &b, shift, &strip.copy);
         d.draw(&b, &strip);
         d.draw(&c, &whole);

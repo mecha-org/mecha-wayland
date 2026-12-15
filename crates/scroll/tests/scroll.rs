@@ -155,7 +155,7 @@ impl Fixture {
     fn scroll(&self) -> Point {
         self.app.component::<Viewport>(self.list).unwrap().scroll
     }
-    fn log(&self) -> &Log {
+    fn log(&self) -> ResourceRef<'_, Log> {
         self.app.resource::<Log>()
     }
 

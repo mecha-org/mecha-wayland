@@ -1,4 +1,4 @@
-use app::{App, Context, Spawner, Widget};
+use app::{App, Context, ResourceRef, Spawner, Widget};
 use geometry::Color;
 
 use crate::typography::{TextVariant, TypographyStyle};
@@ -19,7 +19,7 @@ pub fn on_theme_changed(app: &mut App, _: &ThemeChanged) {
 }
 
 pub trait ThemeReader {
-    fn theme(&self) -> &MechanixTheme;
+    fn theme(&self) -> ResourceRef<'_, MechanixTheme>;
 
     #[inline]
     fn color(&self, role: ColorRole) -> Color {
@@ -55,7 +55,7 @@ pub trait ContextThemeExt: ThemeReader {
 
 impl<W: Widget> ThemeReader for Context<'_, W> {
     #[inline]
-    fn theme(&self) -> &MechanixTheme {
+    fn theme(&self) -> ResourceRef<'_, MechanixTheme> {
         self.resource::<MechanixTheme>()
     }
 }
@@ -79,7 +79,7 @@ pub trait AppThemeExt: ThemeReader {
 
 impl ThemeReader for App {
     #[inline]
-    fn theme(&self) -> &MechanixTheme {
+    fn theme(&self) -> ResourceRef<'_, MechanixTheme> {
         self.resource::<MechanixTheme>()
     }
 }
@@ -106,7 +106,7 @@ pub trait SpawnerThemeExt<W: Widget>: ThemeReader {
 
 impl<W: Widget> ThemeReader for Spawner<'_, W> {
     #[inline]
-    fn theme(&self) -> &MechanixTheme {
+    fn theme(&self) -> ResourceRef<'_, MechanixTheme> {
         self.resource::<MechanixTheme>()
     }
 }

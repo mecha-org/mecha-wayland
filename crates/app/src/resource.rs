@@ -280,6 +280,10 @@ impl Entry {
 /// It is the revision the resource had when it was read: nothing can
 /// write the resource while the handle borrows the app.
 ///
+/// Deliberately not `Clone`: `.clone()` on a handle clones the value,
+/// through `Deref`, as it did on `&R`. Call `resource()` again for a
+/// second handle.
+///
 /// Only writes through a [`ResourceMut`] (and inserts) take a revision.
 /// A change made through interior mutability (`Cell`, `RefCell`) behind
 /// a shared reference takes none, so `changed_since` does not see it.
@@ -299,14 +303,6 @@ impl<R> ResourceRef<'_, R> {
         self.revision.changed_since(seen)
     }
 }
-
-impl<R> Clone for ResourceRef<'_, R> {
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-
-impl<R> Copy for ResourceRef<'_, R> {}
 
 impl<R: std::fmt::Debug> std::fmt::Debug for ResourceRef<'_, R> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

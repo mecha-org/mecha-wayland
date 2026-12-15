@@ -115,7 +115,7 @@ fn serve(app: &mut App, e: &MethodCallReceived) {
 fn wait_for(app: &mut App, done: impl Fn(&Log) -> bool) {
     let deadline = Instant::now() + Duration::from_secs(5);
     app.resource_mut::<Ring>().timeout(Duration::from_secs(5));
-    while !done(app.resource::<Log>()) {
+    while !done(&app.resource::<Log>()) {
         assert!(Instant::now() < deadline, "timed out waiting on the daemon");
         Ring::turn(app);
     }

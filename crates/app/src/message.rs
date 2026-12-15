@@ -12,16 +12,37 @@ use std::marker::PhantomData;
 
 use crate::NodeId;
 use crate::handler::Targets;
+use crate::resource::__private;
 use crate::{Component, Resource};
+use app_derive::Signal;
 
 /// An app-wide message consumed by systems.
 ///
+/// Derive it: `#[derive(Signal)]` is the only supported way to implement
+/// it. A plain type gets a typed slot; a generic type has none and is
+/// found through a map, as with [`Resource`].
+///
 /// ```
 /// # use app::Signal;
+/// #[derive(Signal)]
 /// struct Resized { width: u32, height: u32 }
-/// impl Signal for Resized {}
 /// ```
-pub trait Signal: 'static {}
+///
+/// A hand-written impl does not compile:
+///
+/// ```compile_fail,E0046
+/// struct X;
+/// impl app::Signal for X {}
+/// ```
+pub trait Signal: 'static {
+    /// The type's slot cell, written by `#[derive(Signal)]`: a static
+    /// cell for a plain type, `None` for a generic type (the map path).
+    /// No default, so only the derive implements the trait.
+    #[doc(hidden)]
+    fn __slot() -> Option<&'static __private::SlotCell<Self>>
+    where
+        Self: Sized;
+}
 
 /// A node-level message consumed by handlers.
 ///
@@ -34,8 +55,8 @@ pub trait Event: 'static {}
 
 /// The built-in signal [`App::tick`](crate::App::tick) sends first, once
 /// per tick. Systems that do a frame's work sit here.
+#[derive(Signal)]
 pub struct Tick;
-impl Signal for Tick {}
 
 /// The built-in signal [`App::tick`](crate::App::tick) sends after
 /// [`Tick`], once everything `Tick` caused has run. The
@@ -48,22 +69,21 @@ impl Signal for Tick {}
 #[deprecated(
     note = "per-frame readers compare `Revision`s; rarely changing state sends a named signal from its owner"
 )]
-pub struct PostTick;
-// TODO(revisions): the PostTick signal itself -> delete PostTick and this impl in step
+// TODO(revisions): the PostTick signal itself -> delete PostTick and this derive in step
 // remove OnChanged/PostTick, once the drains and every PostTick system are gone.
 #[allow(deprecated)]
-impl Signal for PostTick {}
+#[derive(Signal)]
+pub struct PostTick;
 
 /// A node was spawned. Queued by [`App::spawn`](crate::App::spawn) after
 /// the node's `build` returned and its widget is stored, so a system
 /// sees a finished node. A subtree's signals arrive children before
 /// parent, since a child's spawn finishes inside its parent's build.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Signal)]
 pub struct Spawned {
     pub id: NodeId,
     pub parent: NodeId,
 }
-impl Signal for Spawned {}
 
 /// A subtree was removed. Queued by [`App::remove`](crate::App::remove),
 /// once per call, for the subtree's root only. By the time a system sees
@@ -71,34 +91,32 @@ impl Signal for Spawned {}
 /// usually still live, but is not guaranteed to be, since it may itself
 /// be removed later in the same flush. Both fields are for bookkeeping,
 /// not lookups.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Signal)]
 pub struct Removed {
     pub id: NodeId,
     pub parent: NodeId,
 }
-impl Signal for Removed {}
 
 /// A subtree moved. Queued by [`App::move_to`](crate::App::move_to),
 /// once per call, for the subtree's root only: `id` was a child of `from`
 /// and is now the last child of `to`. Either node may be gone by the time
 /// a system sees it, if it was removed later in the same flush.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Signal)]
 pub struct Moved {
     pub id: NodeId,
     pub from: NodeId,
     pub to: NodeId,
 }
-impl Signal for Moved {}
 
 /// The signal form of an emit: the event by value and the nodes it went
 /// to, sent after those nodes' handlers ran. How a system observes an
 /// event without owning a node. Dropped, like any signal, when no system
 /// is registered for it.
+#[derive(Signal)]
 pub struct Emitted<E: Event> {
     pub event: E,
     pub targets: Targets,
 }
-impl<E: Event> Signal for Emitted<E> {}
 
 /// A `T` was written since the last tick's drain, where `T` is a
 /// component or a resource. A marker either way: the receiver reads the
@@ -160,4 +178,8 @@ impl<C: Component> Event for OnChanged<C> {}
 // TODO(revisions): OnChanged<R> as a signal -> readers compare resource revisions or
 // listen to owner signals; delete in step remove OnChanged/PostTick.
 #[allow(deprecated)]
-impl<R: Resource> Signal for OnChanged<R> {}
+impl<R: Resource> Signal for OnChanged<R> {
+    fn __slot() -> Option<&'static __private::SlotCell<Self>> {
+        None
+    }
+}

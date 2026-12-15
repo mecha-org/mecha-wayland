@@ -333,9 +333,8 @@ fn gen_events(
         .collect();
 
     quote! {
-        #[derive(Debug)]
+        #[derive(Debug, Signal)]
         pub enum #ename { #(#variants)* }
-        impl Signal for #ename {}
 
         impl #ename {
             /// One event of this interface from its body, or `None` if the

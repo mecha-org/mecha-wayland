@@ -67,12 +67,12 @@ mod tests {
         LOG.with(|l| std::mem::take(&mut *l.borrow_mut()))
     }
 
+    #[derive(Signal)]
     struct Ping;
-    impl Signal for Ping {}
+    #[derive(Signal)]
     struct Pong;
-    impl Signal for Pong {}
+    #[derive(Signal)]
     struct Never;
-    impl Signal for Never {}
 
     fn a(_: &mut App, _: &Ping) {
         log("a");

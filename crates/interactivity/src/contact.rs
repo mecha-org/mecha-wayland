@@ -31,7 +31,7 @@ pub enum ContactPhase {
 /// One report of pointer-like input, window-local: `presentation`'s
 /// reduction of `wl_pointer` and `wl_touch` to a single shape, and the
 /// only signal this crate consumes.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Signal)]
 pub struct ContactInput {
     pub window: NodeId,
     pub contact: ContactId,
@@ -43,5 +43,3 @@ pub struct ContactInput {
     /// last one seen.
     pub time: u32,
 }
-
-impl Signal for ContactInput {}

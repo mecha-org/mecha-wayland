@@ -73,8 +73,10 @@ pub mod __private {
     use std::sync::OnceLock;
     use std::sync::atomic::{AtomicU32, Ordering};
 
-    /// One type's slot number, taken from `next_slot` on first use and
-    /// fixed for the life of the process.
+    /// One type's slot number, taken from a counter on first use and
+    /// fixed for the life of the process: `next_slot` for a resource,
+    /// `next_signal_slot` for a signal. A type that is both has a cell
+    /// per trait.
     ///
     /// Invariant in `T`, so a cell for one type never coerces to a cell
     /// for another. Two distinct `'static` types can be subtypes, such as
@@ -123,8 +125,15 @@ pub mod __private {
             Self(OnceLock::new(), PhantomData)
         }
 
+        /// The resource slot number.
         pub fn get(&self) -> u32 {
-            *self.0.get_or_init(next_slot)
+            self.get_or(next_slot)
+        }
+
+        /// The slot number, numbered from `next` on first use. A cell is
+        /// numbered from one counter only.
+        pub fn get_or(&self, next: fn() -> u32) -> u32 {
+            *self.0.get_or_init(next)
         }
     }
 
@@ -136,14 +145,26 @@ pub mod __private {
     /// would name a second type, so it never wraps.
     pub(crate) fn next_slot() -> u32 {
         static NEXT: AtomicU32 = AtomicU32::new(0);
-        take(&NEXT)
+        take(&NEXT, "resource")
+    }
+
+    /// The next free signal slot number, process-wide. Its own counter,
+    /// apart from the resource one.
+    ///
+    /// # Panics
+    ///
+    /// When the numbers run out, after `u32::MAX` slots: a wrapped number
+    /// would name a second type, so it never wraps.
+    pub fn next_signal_slot() -> u32 {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        take(&NEXT, "signal")
     }
 
     /// The counter's value, bumped; panics instead of wrapping.
-    fn take(counter: &AtomicU32) -> u32 {
+    fn take(counter: &AtomicU32, kind: &str) -> u32 {
         counter
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
-            .unwrap_or_else(|_| panic!("resource slot numbers exhausted"))
+            .unwrap_or_else(|_| panic!("{kind} slot numbers exhausted"))
     }
 
     #[cfg(test)]
@@ -153,11 +174,11 @@ pub mod __private {
         #[test]
         fn the_counter_panics_instead_of_wrapping() {
             let counter = AtomicU32::new(u32::MAX - 1);
-            assert_eq!(take(&counter), u32::MAX - 1);
-            let wrapped = std::panic::catch_unwind(|| take(&counter));
+            assert_eq!(take(&counter, "test"), u32::MAX - 1);
+            let wrapped = std::panic::catch_unwind(|| take(&counter, "test"));
             assert!(wrapped.is_err(), "no number past the last");
             assert_eq!(counter.load(Ordering::Relaxed), u32::MAX, "unchanged");
-            assert!(std::panic::catch_unwind(|| take(&counter)).is_err());
+            assert!(std::panic::catch_unwind(|| take(&counter, "test")).is_err());
         }
     }
 }
@@ -415,7 +436,7 @@ impl<R: Resource> DerefMut for ResourceMut<'_, R> {
 /// Hashes a `TypeId` by passing its bits through: a `TypeId` is already
 /// a hash of the type, and the map's keys are types, not input.
 #[derive(Default)]
-struct TypeIdHasher(u64);
+pub(crate) struct TypeIdHasher(u64);
 
 impl Hasher for TypeIdHasher {
     fn finish(&self) -> u64 {

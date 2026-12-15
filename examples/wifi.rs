@@ -58,8 +58,8 @@ impl Wifi {
 }
 
 /// Ask NetworkManager to flip Wi-Fi.
+#[derive(Signal)]
 struct ToggleWifi;
-impl Signal for ToggleWifi {}
 
 /// The panel's cue to redraw from `Wifi`.
 struct WifiChanged;

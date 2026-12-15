@@ -52,11 +52,11 @@ impl Widget for Branch {
     }
 }
 
+#[derive(Signal)]
 struct Ping;
-impl Signal for Ping {}
 
+#[derive(Signal)]
 struct Pong;
-impl Signal for Pong {}
 
 struct Inc;
 impl Event for Inc {}

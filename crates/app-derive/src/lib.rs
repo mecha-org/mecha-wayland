@@ -1,4 +1,4 @@
-//! `#[derive(Resource)]` for the `app` crate.
+//! `#[derive(Resource)]` and `#[derive(Signal)]` for the `app` crate.
 
 use proc_macro::TokenStream;
 use proc_macro_crate::{FoundCrate, crate_name};
@@ -12,8 +12,23 @@ use syn::{DeriveInput, parse_macro_input};
 /// type parameter gets a `'static` bound, as `Resource: 'static`.
 #[proc_macro_derive(Resource)]
 pub fn derive_resource(input: TokenStream) -> TokenStream {
+    derive_slot(input, "Resource")
+}
+
+/// Implements `Signal`, the only supported way to, the same way as
+/// `#[derive(Resource)]`: a typed slot for a plain type, `None` for a
+/// generic one, and a `'static` bound per type parameter. A type that
+/// derives both gets two cells, one per trait.
+#[proc_macro_derive(Signal)]
+pub fn derive_signal(input: TokenStream) -> TokenStream {
+    derive_slot(input, "Signal")
+}
+
+/// `impl app::<trait_name> for` the input type, whose one method,
+/// `__slot`, hands out the type's slot cell.
+fn derive_slot(input: TokenStream, trait_name: &str) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
-    let app = match app_path() {
+    let app = match app_path(trait_name) {
         Ok(path) => path,
         Err(message) => {
             return syn::Error::new(Span::call_site(), message)
@@ -21,7 +36,12 @@ pub fn derive_resource(input: TokenStream) -> TokenStream {
                 .into();
         }
     };
-    let name = &input.ident;
+    let trait_ident = Ident::new(trait_name, Span::call_site());
+    // At the derive's call site, so the generated code counts as derive
+    // output: rustc skips the deprecation lint there, and a deprecated
+    // type can derive without warning about itself.
+    let mut name = input.ident.clone();
+    name.set_span(Span::call_site());
     let mut generics = input.generics.clone();
     let params: Vec<_> = generics
         .type_params()
@@ -53,7 +73,7 @@ pub fn derive_resource(input: TokenStream) -> TokenStream {
     };
 
     quote! {
-        impl #impl_generics #app::Resource for #name #ty_generics #where_clause {
+        impl #impl_generics #app::#trait_ident for #name #ty_generics #where_clause {
             #body
         }
     }
@@ -64,7 +84,7 @@ pub fn derive_resource(input: TokenStream) -> TokenStream {
 /// (under its own name if renamed), else the facade's hidden re-export.
 /// `app` itself, its tests and doc tests get `::app`, which its
 /// `extern crate self as app;` makes resolve.
-fn app_path() -> Result<TokenStream2, String> {
+fn app_path(trait_name: &str) -> Result<TokenStream2, String> {
     match (crate_name("app").ok(), crate_name("mecha-wayland").ok()) {
         (Some(FoundCrate::Itself), _) => Ok(quote!(::app)),
         (Some(FoundCrate::Name(name)), _) => {
@@ -76,8 +96,8 @@ fn app_path() -> Result<TokenStream2, String> {
             Ok(quote!(::#name::__app))
         }
         // The facade itself depends on `app`, so it never gets here.
-        (None, Some(FoundCrate::Itself) | None) => Err(
-            "#[derive(Resource)] needs a direct dependency on `app` or `mecha-wayland`".to_owned(),
-        ),
+        (None, Some(FoundCrate::Itself) | None) => Err(format!(
+            "#[derive({trait_name})] needs a direct dependency on `app` or `mecha-wayland`"
+        )),
     }
 }

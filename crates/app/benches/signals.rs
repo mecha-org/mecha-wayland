@@ -9,12 +9,12 @@ const N: usize = 1024;
 
 type DynSystem = std::rc::Rc<dyn Fn(&mut App, &Ping)>;
 
+#[derive(Signal)]
 struct Ping(u64);
-impl Signal for Ping {}
+#[derive(Signal)]
 struct Unheard;
-impl Signal for Unheard {}
+#[derive(Signal)]
 struct Four(u64);
-impl Signal for Four {}
 struct Click(u64);
 impl Event for Click {}
 

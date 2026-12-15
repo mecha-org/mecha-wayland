@@ -80,8 +80,8 @@ pub struct ToplevelInfo {
 /// Sent at most once per dispatch, after the events of that dispatch,
 /// when a `done`, a `closed` or the manager's `finished` changed the
 /// list.
+#[derive(Signal)]
 pub struct ToplevelsChanged;
-impl Signal for ToplevelsChanged {}
 
 /// The fields the events since the last `done` have set.
 struct Pending {

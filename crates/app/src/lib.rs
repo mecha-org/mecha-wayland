@@ -253,7 +253,7 @@
 //! assert_eq!(app.widget::<Button>(button).unwrap().0, 1);
 //! ```
 
-// `#[derive(Resource)]` writes `::app`; this makes it resolve here, in
+// `#[derive(Resource)]` and `#[derive(Signal)]` write `::app`; this makes it resolve here, in
 // unit tests and in doc tests.
 extern crate self as app;
 
@@ -275,7 +275,7 @@ mod system;
 mod tree;
 mod widgets;
 
-pub use app_derive::Resource;
+pub use app_derive::{Resource, Signal};
 pub use bundle::Bundle;
 pub use component::Component;
 pub use context::Context;

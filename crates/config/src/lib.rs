@@ -95,8 +95,8 @@ pub mod prelude {
 }
 
 /// An event in `T`'s namespace.
+#[derive(Signal)]
 pub struct ConfigEvent<T: Namespace>(pub Event<T>);
-impl<T: Namespace + 'static> Signal for ConfigEvent<T> {}
 
 /// The opened client `T`, kept for any system to read.
 #[derive(Resource)]

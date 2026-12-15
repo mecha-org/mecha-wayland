@@ -4,9 +4,8 @@ use geometry::Color;
 use crate::typography::{TextVariant, TypographyStyle};
 use crate::{ColorRole, MechanixTheme};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, app::Signal)]
 pub struct ThemeChanged;
-impl app::Signal for ThemeChanged {}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct ApplyTheme;

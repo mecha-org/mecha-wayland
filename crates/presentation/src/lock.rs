@@ -35,14 +35,12 @@ pub enum LockState {
 }
 
 /// The compositor confirmed the lock.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Signal)]
 pub struct SessionLocked;
-impl Signal for SessionLocked {}
 
 /// The compositor ended the lock, or refused it, without an unlock.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Signal)]
 pub struct SessionLockFinished;
-impl Signal for SessionLockFinished {}
 
 /// The session lock, if the compositor offers `ext_session_lock_manager_v1`.
 #[derive(Resource)]

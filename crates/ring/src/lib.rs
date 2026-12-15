@@ -82,29 +82,26 @@ impl Token {
 
 /// One completion. `result` is the raw io_uring result: bytes moved,
 /// readiness flags for a poll, or a negative errno.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Signal)]
 pub struct IoEvent {
     pub token: Token,
     pub result: i32,
 }
-impl Signal for IoEvent {}
 
 /// The last chance to submit before the runner blocks. Its systems
 /// submit and raise nothing: what they have to raise waits for the next
 /// tick, as work left.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Signal)]
 pub struct BeforeWait;
-impl Signal for BeforeWait {}
 
 /// End the loop after this turn, and how: [`App::run`] returns it as the
 /// process's exit code. A failure stands over a success raised in the
 /// same turn.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Signal)]
 pub enum Stop {
     Success,
     Failure,
 }
-impl Signal for Stop {}
 
 impl From<Stop> for ExitCode {
     fn from(stop: Stop) -> Self {

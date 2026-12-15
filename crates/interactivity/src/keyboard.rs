@@ -101,13 +101,12 @@ impl Modifiers {
 /// One report of keyboard input: `presentation`'s reduction of a
 /// `wl_keyboard.key` event, with the key decoded to a [`KeyMeaning`],
 /// the key's transition state, and the latest modifiers folded in.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Signal)]
 pub struct KeyboardInput {
     pub meaning: KeyMeaning,
     pub state: KeyState,
     pub modifiers: Modifiers,
 }
-impl Signal for KeyboardInput {}
 
 /// Which node keyboard events dispatch to, if any. Set by whatever owns
 /// keyboard focus when a node gains or loses it; this crate's system

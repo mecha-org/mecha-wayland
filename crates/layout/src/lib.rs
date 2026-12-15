@@ -313,12 +313,10 @@ pub(crate) struct DirtyRoots(pub(crate) Vec<NodeId>);
 /// Layout has run for this tick. Sent once per tick, whatever happened.
 /// `roots` is the roots recomputed this tick, in the order they were
 /// marked dirty; empty when none was.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Signal)]
 pub struct LayoutDone {
     pub roots: Vec<NodeId>,
 }
-
-impl Signal for LayoutDone {}
 
 impl LayoutDone {
     pub fn recomputed(&self) -> bool {

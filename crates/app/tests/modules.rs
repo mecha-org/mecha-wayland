@@ -32,8 +32,8 @@ struct Layout {
 }
 impl Component for Layout {}
 
+#[derive(Signal)]
 struct Sync;
-impl Signal for Sync {}
 
 /// A component, and a system that writes it from the module's fields.
 struct LayoutModule {

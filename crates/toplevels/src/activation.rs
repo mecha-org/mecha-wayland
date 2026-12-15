@@ -15,12 +15,11 @@ use crate::Toplevels;
 pub struct TokenRequest(XdgActivationTokenV1);
 
 /// The compositor's answer to a [`TokenRequest`].
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Signal)]
 pub struct ActivationToken {
     pub request: TokenRequest,
     pub token: String,
 }
-impl Signal for ActivationToken {}
 
 impl Toplevels {
     /// Whether the compositor offers `xdg_activation_v1`.

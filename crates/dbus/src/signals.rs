@@ -28,84 +28,75 @@ pub(crate) fn emit(app: &mut App, outs: Vec<Out>) {
 
 /// The answer to one call. Exactly one per [`CallId`], unless the call
 /// was cancelled first.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Signal)]
 pub struct MethodReply {
     pub call: CallId,
     pub result: Result<Message, CallError>,
 }
-impl Signal for MethodReply {}
 
 /// A signal satisfying at least one rule added with `add_match`. One per
 /// signal, listing every rule it satisfies in the order they were added.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Signal)]
 pub struct SignalReceived {
     pub bus: BusId,
     pub matches: SmallVec<[MatchId; 2]>,
     pub msg: Message,
 }
-impl Signal for SignalReceived {}
 
 /// The daemon gave this connection `name`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Signal)]
 pub struct NameAcquired {
     pub bus: BusId,
     pub name: BusName,
 }
-impl Signal for NameAcquired {}
 
 /// This connection no longer owns `name`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Signal)]
 pub struct NameLost {
     pub bus: BusId,
     pub name: BusName,
 }
-impl Signal for NameLost {}
 
 /// Who owns a name watched with `Bus::watch_owner`: first as the daemon
 /// answers, then at every change. `None` is no one; for a unique name,
 /// its connection is gone for good.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Signal)]
 pub struct OwnerChanged {
     pub watch: OwnerWatch,
     pub name: BusName,
     pub owner: Option<BusName>,
 }
-impl Signal for OwnerChanged {}
 
 /// The daemon refused the rule behind `id`. The local filter stays, so
 /// signals the daemon sends anyway still match.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Signal)]
 pub struct MatchFailed {
     pub id: MatchId,
     pub error: CallError,
 }
-impl Signal for MatchFailed {}
 
 /// A call to an exported object, already checked against its spec.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Signal)]
 pub struct MethodCallReceived {
     pub export: ExportId,
     pub call: IncomingCall,
 }
-impl Signal for MethodCallReceived {}
 
 /// A peer's `Properties.Set` on a `ReadWrite` property, already checked
 /// for type. Accept with `set_property_value` and `DBus::reply(&call,
 /// &())`, or refuse with `DBus::reply_error`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Signal)]
 pub struct PropertySetRequested {
     pub export: ExportId,
     pub name: String,
     pub value: Value,
     pub call: IncomingCall,
 }
-impl Signal for PropertySetRequested {}
 
 /// The bus went away. Raised once; every pending call on it has failed
 /// with `CallError::Disconnected`, and later calls fail the same way.
 /// There is no reconnection.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Signal)]
 pub struct BusDisconnected {
     pub bus: BusId,
 }
-impl Signal for BusDisconnected {}

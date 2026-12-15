@@ -250,23 +250,20 @@ impl Windows {
 /// Please draw this window again. Signalled by anyone with a reason, any
 /// number of times; while a cycle is open the extra ones are swallowed,
 /// since the coming `Frame` draws the latest state anyway.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Signal)]
 pub struct RequestFrame(pub NodeId);
-impl Signal for RequestFrame {}
 
 /// This window wants to be drawn; tell me when. Signalled by this module
 /// once per cycle, to the WSI, which asks its compositor for a callback
 /// and answers with `Frame` when it fires.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Signal)]
 pub struct FrameRequested(pub NodeId);
-impl Signal for FrameRequested {}
 
 /// Draw this window now. Signalled by the WSI when its frame callback
 /// fires, and by nothing in this module. Whoever draws attaches inside
 /// it; what follows is the WSI's.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Signal)]
 pub struct Frame(pub NodeId);
-impl Signal for Frame {}
 
 /// The size the WSI settled, in logical pixels, never zero. Emitted by
 /// the WSI at the window node once the compositor has configured it, and

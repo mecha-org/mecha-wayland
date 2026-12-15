@@ -323,7 +323,11 @@ enum Inner<'a> {
         slots: &'a Slots,
         col: Borrowed<'a, dyn AnyColumn + 'a>,
     },
-    Resource(Borrowed<'a, Entry>),
+    Resource {
+        entry: Borrowed<'a, Entry>,
+        /// The app's write counter, for a write guard to take from.
+        counter: &'a Cell<u64>,
+    },
 }
 
 impl<C: Component> sealed::Sealed for &C {}
@@ -416,7 +420,7 @@ impl<R: Resource> Element for Res<R> {
     }
 
     fn view<'a>(fetched: Fetched<'a>) -> &'a R {
-        let Inner::Resource(entry) = fetched.inner else {
+        let Inner::Resource { entry, .. } = fetched.inner else {
             unreachable!("a resource element is fetched from an entry")
         };
         // `fetch_places` hands this element the entry at its own place,
@@ -441,12 +445,16 @@ impl<R: Resource> Element for ResMut<R> {
     }
 
     fn view<'a>(fetched: Fetched<'a>) -> ResourceMut<'a, R> {
-        let Inner::Resource(Borrowed::Exclusive(erased)) = fetched.inner else {
+        let Inner::Resource {
+            entry: Borrowed::Exclusive(erased),
+            counter,
+        } = fetched.inner
+        else {
             unreachable!("a `ResMut` element is always fetched exclusively from an entry")
         };
         // `fetch_places` hands this element the entry at its own place,
         // `slot_of::<R>()`.
-        erased.downcast_mut_unchecked::<R>()
+        erased.downcast_mut_unchecked::<R>(counter)
     }
 
     type One<'a> = ResourceMut<'a, R>;
@@ -594,19 +602,26 @@ fn fetch_places<'a, const N: usize>(
     }
 
     if want.iter().any(|(p, _)| matches!(p, Place::Resource(_))) {
-        for (slot, erased) in resources.entries_mut() {
+        let (counter, entries) = resources.entries_mut();
+        for (slot, erased) in entries {
             let place = Place::Resource(slot);
             match (0..N).find(|&i| want[i].0 == place && want[i].1) {
                 Some(i) => {
                     out[i] = Some(Fetched {
-                        inner: Inner::Resource(Borrowed::Exclusive(erased)),
+                        inner: Inner::Resource {
+                            entry: Borrowed::Exclusive(erased),
+                            counter,
+                        },
                     });
                 }
                 None => {
                     let shared: &'a Entry = erased;
                     for i in (0..N).filter(|&i| want[i].0 == place) {
                         out[i] = Some(Fetched {
-                            inner: Inner::Resource(Borrowed::Shared(shared)),
+                            inner: Inner::Resource {
+                                entry: Borrowed::Shared(shared),
+                                counter,
+                            },
                         });
                     }
                 }

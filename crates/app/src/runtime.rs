@@ -12,7 +12,7 @@ use crate::slots::Slots;
 use crate::system::{System, Systems};
 use crate::tree::Tree;
 use crate::widgets::{Root, Widgets};
-use crate::{Build, Bundle, Event, Handle, Module, NodeId, Resource, Signal, Widget};
+use crate::{Build, Bundle, Event, Handle, Module, NodeId, Resource, Revision, Signal, Widget};
 
 /// A queued unit of work: a signal or an event with its dispatch baked
 /// in, so the queue needs no knowledge of the concrete type.
@@ -532,6 +532,22 @@ impl App {
     /// If no `R` was inserted or initialised.
     pub fn resource_mut<R: Resource>(&mut self) -> ResourceMut<'_, R> {
         self.resources.get_mut::<R>()
+    }
+
+    /// The last [`Revision`] handed out: what a reader remembers, to ask
+    /// [`Revision::changed_since`] later.
+    pub fn revision(&self) -> Revision {
+        self.resources.revision()
+    }
+
+    /// The revision of `R`'s last write; [`Revision::default`] if it was
+    /// only ever [`init`](App::init_resource)ed.
+    ///
+    /// # Panics
+    ///
+    /// If `R` is not inserted.
+    pub fn resource_revision<R: Resource>(&self) -> Revision {
+        self.resources.revision_of::<R>()
     }
 
     /// Whether `R` was written since the last call, clearing the record.

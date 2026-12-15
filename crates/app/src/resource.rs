@@ -1,12 +1,17 @@
-//! Resources: app-wide data, one value per type, with a changed bit.
+//! Resources: app-wide data, one value per type, with a changed bit and
+//! the revision of its last write.
 
 #![allow(unsafe_code)]
 
 use std::any::{TypeId, type_name};
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 use std::ops::{Deref, DerefMut};
 use std::ptr::NonNull;
+
+use crate::Revision;
+use crate::revision::next;
 
 /// App-wide data outside the tree: one value per type for the whole app,
 /// where a [`Component`](crate::Component) is one value per node. A
@@ -173,6 +178,8 @@ pub(crate) struct Entry {
     /// store holds nothing here.
     ptr: Option<NonNull<u8>>,
     changed: bool,
+    /// The revision of the last write; default for never written.
+    revision: Revision,
     #[cfg(debug_assertions)]
     type_id: Option<TypeId>,
 }
@@ -192,6 +199,7 @@ impl Entry {
     const EMPTY: Self = Self {
         ptr: None,
         changed: false,
+        revision: Revision(0),
         #[cfg(debug_assertions)]
         type_id: None,
     };
@@ -218,14 +226,18 @@ impl Entry {
     ///
     /// Precondition, as for [`Entry::downcast_ref_unchecked`]: the caller
     /// found this entry at `R`'s slot. Panics if the entry is empty.
-    pub(crate) fn downcast_mut_unchecked<R: Resource>(&mut self) -> ResourceMut<'_, R> {
+    pub(crate) fn downcast_mut_unchecked<'a, R: Resource>(
+        &'a mut self,
+        counter: &'a Cell<u64>,
+    ) -> ResourceMut<'a, R> {
         let ptr = self.occupied::<R>();
         // SAFETY: as in `downcast_ref_unchecked`, `ptr` is a live
         // `Box<R>`; the box is owned by this entry's store and reached
         // only through this entry, so `&mut self` makes the borrow
-        // exclusive, and it does not overlap `self.changed`.
+        // exclusive, and it does not overlap `self.changed` or
+        // `self.revision`.
         let value = unsafe { ptr.cast::<R>().as_mut() };
-        ResourceMut::new(value, &mut self.changed)
+        ResourceMut::new(value, &mut self.changed, &mut self.revision, counter)
     }
 
     /// The value pointer, after the debug check that it is an `R`.
@@ -253,11 +265,43 @@ impl Entry {
 pub struct ResourceMut<'a, R> {
     value: &'a mut R,
     changed: &'a mut bool,
+    revision: &'a mut Revision,
+    /// The app's write counter, shared by every guard of one query.
+    counter: &'a Cell<u64>,
+    /// Whether this guard has taken its revision yet.
+    stamped: bool,
 }
 
 impl<'a, R: Resource> ResourceMut<'a, R> {
-    pub(crate) fn new(value: &'a mut R, changed: &'a mut bool) -> Self {
-        Self { value, changed }
+    pub(crate) fn new(
+        value: &'a mut R,
+        changed: &'a mut bool,
+        revision: &'a mut Revision,
+        counter: &'a Cell<u64>,
+    ) -> Self {
+        Self {
+            value,
+            changed,
+            revision,
+            counter,
+            stamped: false,
+        }
+    }
+
+    /// The revision of the resource's last write: this guard's own, once
+    /// it has written.
+    pub fn revision(&self) -> Revision {
+        *self.revision
+    }
+
+    /// Record a write: set the changed bit, and take the next revision
+    /// the first time only.
+    fn mark(&mut self) {
+        *self.changed = true;
+        if !self.stamped {
+            *self.revision = next(self.counter);
+            self.stamped = true;
+        }
     }
 
     /// Write `value` only if it differs from what is there, flagging the
@@ -270,7 +314,7 @@ impl<'a, R: Resource> ResourceMut<'a, R> {
             return false;
         }
         *self.value = value;
-        *self.changed = true;
+        self.mark();
         true
     }
 }
@@ -285,7 +329,7 @@ impl<R: Resource> Deref for ResourceMut<'_, R> {
 
 impl<R: Resource> DerefMut for ResourceMut<'_, R> {
     fn deref_mut(&mut self) -> &mut R {
-        *self.changed = true;
+        self.mark();
         self.value
     }
 }
@@ -326,6 +370,9 @@ pub(crate) struct Resources {
     /// Occupied slots in first-insertion order, each with the drop that
     /// frees its value as the `Box<R>` it came from.
     order: Vec<(u32, DropFn)>,
+    /// The last [`Revision`] handed out. A `Cell` so every write guard
+    /// of one query can take from it.
+    counter: Cell<u64>,
 }
 
 impl Resources {
@@ -334,6 +381,7 @@ impl Resources {
             entries: Vec::new(),
             generic: HashMap::default(),
             order: Vec::new(),
+            counter: Cell::new(0),
         }
     }
 
@@ -357,7 +405,7 @@ impl Resources {
     }
 
     /// Box `value` into the empty `slot`.
-    fn put<R: Resource>(&mut self, slot: u32, value: R, changed: bool) {
+    fn put<R: Resource>(&mut self, slot: u32, value: R, changed: bool, revision: Revision) {
         let index = slot as usize;
         if self.entries.len() <= index {
             self.entries.resize_with(index + 1, || Entry::EMPTY);
@@ -367,6 +415,7 @@ impl Resources {
         *entry = Entry {
             ptr: Some(NonNull::from(Box::leak(Box::new(value))).cast()),
             changed,
+            revision,
             #[cfg(debug_assertions)]
             type_id: Some(TypeId::of::<R>()),
         };
@@ -389,11 +438,12 @@ impl Resources {
             .filter(|entry| entry.ptr.is_some())
         {
             Some(entry) => {
-                let mut guard = entry.downcast_mut_unchecked::<R>();
+                let mut guard = entry.downcast_mut_unchecked::<R>(&self.counter);
                 Some(std::mem::replace(&mut *guard, value))
             }
             None => {
-                self.put(slot, value, true);
+                let revision = next(&self.counter);
+                self.put(slot, value, true, revision);
                 None
             }
         }
@@ -406,7 +456,7 @@ impl Resources {
             return false;
         }
         let slot = self.assign::<R>();
-        self.put(slot, R::default(), false);
+        self.put(slot, R::default(), false, Revision::default());
         true
     }
 
@@ -440,14 +490,6 @@ impl Resources {
             .unwrap_or_else(|| not_inserted::<R>())
     }
 
-    /// `R`'s entry, empty or not. Panics if `R` has no slot in this store.
-    fn entry_mut<R: Resource>(&mut self) -> &mut Entry {
-        match self.find::<R>() {
-            Some(slot) if (slot as usize) < self.entries.len() => &mut self.entries[slot as usize],
-            _ => not_inserted::<R>(),
-        }
-    }
-
     /// Panics if `R` is not inserted.
     pub fn get<R: Resource>(&self) -> &R {
         self.entry::<R>().downcast_ref_unchecked()
@@ -455,7 +497,12 @@ impl Resources {
 
     /// Panics if `R` is not inserted.
     pub fn get_mut<R: Resource>(&mut self) -> ResourceMut<'_, R> {
-        self.entry_mut::<R>().downcast_mut_unchecked()
+        let counter = &self.counter;
+        let entry = match self.find::<R>() {
+            Some(slot) if (slot as usize) < self.entries.len() => &mut self.entries[slot as usize],
+            _ => not_inserted::<R>(),
+        };
+        entry.downcast_mut_unchecked(counter)
     }
 
     /// Whether `R` was written since its last drain. Panics if `R` is not
@@ -478,12 +525,24 @@ impl Resources {
 
     /// Every occupied entry with its slot, in slot order, for a query
     /// that borrows several at once.
-    pub fn entries_mut(&mut self) -> impl Iterator<Item = (u32, &mut Entry)> {
-        self.entries
+    pub fn entries_mut(&mut self) -> (&Cell<u64>, impl Iterator<Item = (u32, &mut Entry)>) {
+        let entries = self
+            .entries
             .iter_mut()
             .enumerate()
             .filter(|(_, entry)| entry.ptr.is_some())
-            .map(|(slot, entry)| (slot as u32, entry))
+            .map(|(slot, entry)| (slot as u32, entry));
+        (&self.counter, entries)
+    }
+
+    /// The last revision handed out.
+    pub fn revision(&self) -> Revision {
+        Revision(self.counter.get())
+    }
+
+    /// The revision of `R`'s last write. Panics if `R` is not inserted.
+    pub fn revision_of<R: Resource>(&self) -> Revision {
+        self.occupied_entry::<R>().revision
     }
 
     /// Free every value, last inserted first. If a drop panics, the rest
@@ -544,6 +603,19 @@ mod tests {
     }
 
     #[test]
+    fn a_guard_bumps_once_on_its_first_deref_mut() {
+        let mut app = crate::App::new();
+        app.init_resource::<Count>();
+        {
+            let mut c = app.resource_mut::<Count>();
+            c.0 += 1;
+            c.0 += 1;
+        }
+        assert_eq!(app.revision(), crate::Revision(1));
+        assert_eq!(app.resource_revision::<Count>(), crate::Revision(1));
+    }
+
+    #[test]
     fn insert_returns_the_old_value_and_flags_both_times() {
         let mut rs = Resources::new();
         assert_eq!(rs.insert(Count(1)), None);
@@ -574,7 +646,7 @@ mod tests {
         assert_eq!(rs.get::<Count>(), &Count(1));
         assert_eq!(rs.get::<Name>(), &name("a"));
         assert_ne!(rs.slot_of::<Count>(), rs.slot_of::<Name>());
-        assert_eq!(rs.entries_mut().count(), 2);
+        assert_eq!(rs.entries_mut().1.count(), 2);
     }
 
     #[test]

@@ -634,3 +634,65 @@ fn a_build_reading_an_absent_resource_panics() {
     let mut app = App::new();
     app.spawn(app.root(), NeedyBuilder);
 }
+
+// ── revisions ───────────────────────────────────────────────────────────
+
+/// A second resource, for ordering two writes.
+#[derive(Default, Debug, Clone, Copy, PartialEq, Resource)]
+struct Other(u32);
+
+#[test]
+fn init_is_not_a_write_and_insert_is() {
+    let mut app = App::new();
+    app.init_resource::<Score>();
+    assert_eq!(app.resource_revision::<Score>(), Revision::default());
+    let before = app.revision();
+    app.insert_resource(Other(1));
+    assert!(app.resource_revision::<Other>().changed_since(before));
+    assert_eq!(app.resource_revision::<Other>(), app.revision());
+}
+
+#[test]
+fn a_guard_without_a_write_bumps_nothing() {
+    let mut app = App::new();
+    app.init_resource::<Score>();
+    let before = app.revision();
+    let _ = app.resource_mut::<Score>().0;
+    assert_eq!(app.revision(), before);
+    assert_eq!(app.resource_revision::<Score>(), Revision::default());
+}
+
+#[test]
+fn replace_bumps_and_set_if_neq_equal_does_not() {
+    let mut app = App::new();
+    app.insert_resource(Score(1));
+    let r1 = app.resource_revision::<Score>();
+    app.insert_resource(Score(2));
+    let r2 = app.resource_revision::<Score>();
+    assert!(r2.changed_since(r1));
+    assert!(!app.resource_mut::<Score>().set_if_neq(Score(2)));
+    assert_eq!(app.resource_revision::<Score>(), r2);
+    assert!(app.resource_mut::<Score>().set_if_neq(Score(3)));
+    assert!(app.resource_revision::<Score>().changed_since(r2));
+}
+
+#[test]
+fn two_mut_guards_in_one_query_get_distinct_increasing_revisions() {
+    let mut app = App::new();
+    app.init_resource::<Score>().init_resource::<Other>();
+    let (mut a, mut b) = app.query::<(ResMut<Score>, ResMut<Other>)>();
+    a.0 = 1;
+    b.0 = 1;
+    assert!(b.revision().changed_since(a.revision()));
+}
+
+#[test]
+fn a_reader_sees_a_later_write_in_the_same_tick() {
+    let mut app = App::new();
+    app.init_resource::<Score>();
+    let seen = app.revision();
+    app.resource_mut::<Score>().0 = 5;
+    assert!(app.resource_revision::<Score>().changed_since(seen));
+    let seen = app.revision();
+    assert!(!app.resource_revision::<Score>().changed_since(seen));
+}

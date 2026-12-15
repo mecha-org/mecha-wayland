@@ -114,6 +114,13 @@
 //! resources through [`Context`] and [`Spawner`], and hold several guards
 //! at once through their `fetch`.
 //!
+//! Every write also stamps the resource with the next [`Revision`] of
+//! the app's write counter. A reader remembers [`App::revision`] and
+//! later asks [`App::resource_revision`] whether it
+//! [`changed_since`](Revision::changed_since) then: one comparison, for
+//! readers that run every frame or tick anyway. State that changes
+//! rarely is announced by its owner with a named signal instead.
+//!
 //! ```
 //! use app::prelude::*;
 //!
@@ -223,6 +230,7 @@ mod module;
 mod nodes;
 mod query;
 mod resource;
+mod revision;
 mod runtime;
 mod slots;
 mod store;
@@ -242,6 +250,7 @@ pub use query::{CompMut, Comps, CompsMut, Data, Query, Res, ResMut};
 #[doc(hidden)]
 pub use resource::__private;
 pub use resource::{Resource, ResourceMut};
+pub use revision::Revision;
 pub use runtime::{App, Spawner};
 pub use system::System;
 pub use tree::Tree;
@@ -251,6 +260,6 @@ pub mod prelude {
     pub use crate::{
         App, Build, Bundle, CompMut, Component, Comps, CompsMut, Context, Data, Emitted, Event,
         Handle, Module, Moved, NodeId, OnChanged, PostTick, Query, Removed, Res, ResMut, Resource,
-        ResourceMut, Signal, Spawned, Spawner, System, Targets, Tick, Tree, Widget,
+        ResourceMut, Revision, Signal, Spawned, Spawner, System, Targets, Tick, Tree, Widget,
     };
 }

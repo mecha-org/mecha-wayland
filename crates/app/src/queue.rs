@@ -150,7 +150,7 @@ impl<H> Queue<H> {
     }
 
     #[cfg(test)]
-    fn capacity(&self) -> usize {
+    pub(crate) fn capacity(&self) -> usize {
         self.buf.capacity()
     }
 }
@@ -253,6 +253,10 @@ mod tests {
     /// Run of id 0 drains the queue itself.
     struct Nest(u32);
 
+    /// Run `0` pushes `Burst(1..=500)`, each with a 64-byte payload, while
+    /// whatever was queued behind it is still live.
+    struct Burst(u32, [u8; 64]);
+
     impl Host for H {
         fn queue(&mut self) -> &mut Queue<Self> {
             &mut self.q
@@ -283,6 +287,14 @@ mod tests {
                     self.q.push(slot, Chain(n, [n as u8; 64]));
                 }
                 format!("C {}", x.0)
+            } else if let Some(x) = v.downcast_ref::<Burst>() {
+                assert!(x.1.iter().all(|&b| b == x.0 as u8));
+                if x.0 == 0 {
+                    for n in 1..=500u32 {
+                        self.q.push(slot, Burst(n, [n as u8; 64]));
+                    }
+                }
+                format!("B {}", x.0)
             } else if let Some(x) = v.downcast_ref::<Nest>() {
                 let id = x.0;
                 self.log.push(format!("N {id}"));
@@ -426,12 +438,31 @@ mod tests {
         assert_eq!(*drops.borrow(), [1, 2, 3, 4]);
     }
 
+    /// Each run is the last entry, so the buffer is cleared before it
+    /// pushes the next: this never reallocates (see the test below).
     #[test]
-    fn running_may_push_and_reallocate() {
+    fn running_may_push_behind_itself() {
         let mut h = H::new();
         h.q.push(5, Chain(0, [0; 64]));
         h.drain();
         let want: Vec<String> = (0..200).map(|n| format!("5: C {n}")).collect();
+        assert_eq!(h.log, want);
+    }
+
+    /// A run pushes enough to reallocate the buffer several times while
+    /// `head > 0` and an entry queued behind it is still live: that entry
+    /// moves with the buffer and runs next, then the burst in order.
+    #[test]
+    fn running_may_reallocate_under_live_entries() {
+        let mut h = H::new();
+        h.q.push(5, Burst(0, [0; 64]));
+        h.q.push(6, 7u8);
+        let initial = h.q.capacity();
+        h.drain();
+        let grown = h.q.capacity();
+        assert!(grown > 4 * initial, "grew: {initial} -> {grown}");
+        let mut want = vec!["5: B 0".to_string(), "6: u8 7".to_string()];
+        want.extend((1..=500).map(|n| format!("5: B {n}")));
         assert_eq!(h.log, want);
     }
 

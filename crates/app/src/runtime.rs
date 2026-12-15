@@ -926,6 +926,52 @@ impl<W: Widget> Spawner<'_, W> {
 mod tests {
     use super::*;
 
+    use std::cell::RefCell;
+
+    use crate::Signal;
+
+    thread_local! {
+        static RUNS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// `Burst(0)` sends `Burst(1..=500)`, each with a 64-byte payload.
+    #[derive(Signal)]
+    struct Burst(u32, [u8; 64]);
+
+    #[derive(Signal)]
+    struct After(u8);
+
+    fn burst(app: &mut App, s: &Burst) {
+        assert!(s.1.iter().all(|&b| b == s.0 as u8), "payload intact");
+        RUNS.with(|r| r.borrow_mut().push(format!("B {}", s.0)));
+        if s.0 == 0 {
+            for n in 1..=500u32 {
+                app.signal(Burst(n, [n as u8; 64]));
+            }
+        }
+    }
+
+    fn after(_: &mut App, s: &After) {
+        RUNS.with(|r| r.borrow_mut().push(format!("A {}", s.0)));
+    }
+
+    #[test]
+    fn a_system_sending_many_of_its_own_type_grows_the_queue_under_live_signals() {
+        let mut app = App::new();
+        app.system(burst);
+        app.system(after);
+        app.signal(Burst(0, [0; 64]));
+        app.signal(After(7));
+        let initial = app.signals.capacity();
+        app.flush();
+        let grown = app.signals.capacity();
+        assert!(grown > 4 * initial, "grew: {initial} -> {grown}");
+        assert!(app.signals.is_empty());
+        let mut want = vec!["B 0".to_string(), "A 7".to_string()];
+        want.extend((1..=500).map(|n| format!("B {n}")));
+        assert_eq!(RUNS.with(|r| std::mem::take(&mut *r.borrow_mut())), want);
+    }
+
     #[test]
     fn root_is_column_zero_slot_zero() {
         let app = App::new();

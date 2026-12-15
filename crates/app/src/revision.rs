@@ -25,16 +25,11 @@ impl Revision {
 }
 
 /// The counter's next value, which becomes its value.
-///
-/// # Panics
-///
-/// When the counter runs out, after `u64::MAX` writes, rather than wrap
-/// into revisions already handed out.
 pub(crate) fn next(counter: &Cell<u64>) -> Revision {
-    let n = counter
-        .get()
-        .checked_add(1)
-        .unwrap_or_else(|| panic!("revision counter exhausted"));
+    // No overflow check in release builds: it sits on every write, and a
+    // u64 cannot run out. At one write per nanosecond, far beyond any
+    // app, it takes 584 years. Debug builds still check, through `+`.
+    let n = counter.get() + 1;
     counter.set(n);
     Revision(n)
 }

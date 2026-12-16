@@ -173,6 +173,19 @@ fn a_typed_send_gives_back_no_fds() {
 }
 
 #[test]
+fn a_typed_sends_view_holds_the_bytes_it_sent() {
+    let (a, _b) = UnixStream::pair().unwrap();
+    let mut app = app();
+    app.resource_mut::<Ring>().submit::<Rang>(Op::Send {
+        fd: a.as_fd(),
+        bytes: b"hello".to_vec(),
+        fds: Vec::new(),
+    });
+    Ring::turn(&mut app);
+    assert_eq!(app.resource::<RangSeen>().0, vec![(5, b"hello".to_vec())]);
+}
+
+#[test]
 fn read_delivers_bytes_to_its_owner() {
     let (reader, mut writer) = std::io::pipe().unwrap();
     writer.write_all(b"piped").unwrap();

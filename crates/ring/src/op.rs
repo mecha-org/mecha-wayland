@@ -72,6 +72,11 @@ impl InFlight {
         matches!(self.kind, Kind::Recv | Kind::Read)
     }
 
+    /// Whether this op is a send.
+    pub(crate) fn sends(&self) -> bool {
+        matches!(self.kind, Kind::Send)
+    }
+
     /// A receive of at most `len` bytes into `buf`'s capacity, with
     /// control room for `max_fds` passed fds (none if zero).
     pub(crate) fn recv(mut buf: Vec<u8>, len: usize, max_fds: usize) -> Box<InFlight> {

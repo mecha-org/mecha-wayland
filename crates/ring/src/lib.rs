@@ -11,8 +11,9 @@
 //!   systems see it, nobody else's. Rust privacy is the gate. A private
 //!   `S` means no other module can listen; make `S` pub to share it.
 //! - A receive's or read's bytes are a [`View`], read through
-//!   [`Ring::view`] until the runner waits again. A stale view reads
-//!   empty, never another op's bytes: copy what must outlive the turn.
+//!   [`Ring::view`] until the runner waits again; so are a send's own, for
+//!   the tail of a short write. A stale view reads empty, never another
+//!   op's bytes: copy what must outlive the turn.
 //!   The fds a receive got are the completion's: [`Completion::take_fds`]
 //!   takes them, once; those nobody takes close when the signal drops. A
 //!   send's own fds close when the send completes.
@@ -179,7 +180,10 @@ pub enum Op<'fd> {
     /// a pipe or inotify.
     Read { fd: BorrowedFd<'fd>, len: usize },
     /// Send `bytes` with `fds` attached. The ring drops the fds once the
-    /// send completes.
+    /// send completes. The completion's [`View`] holds the bytes, as a
+    /// receive's holds what it got. `result` is the bytes sent, and may be
+    /// short: the rest is `ring.view(c.view())[c.result() as usize..]`, to
+    /// send again (copy it before the runner waits).
     Send {
         fd: BorrowedFd<'fd>,
         bytes: Vec<u8>,
@@ -237,8 +241,8 @@ impl Completion {
         self.result
     }
 
-    /// The bytes a receive or read got, for [`Ring::view`]. Empty for
-    /// every other op.
+    /// The bytes a receive or read got, or a send's own bytes, for
+    /// [`Ring::view`]. Empty for every other op.
     pub fn view(&self) -> View {
         self.view
     }
@@ -539,9 +543,9 @@ impl Ring {
     }
 
     /// Submit `op`; its completion is delivered to its owner as an `S`,
-    /// once, in a [`Ring::turn`]. A receive's or read's bytes are behind
-    /// the completion's [`View`] until the next wait; the fds a receive
-    /// got are the completion's to take.
+    /// once, in a [`Ring::turn`]. A receive's or read's bytes, or a send's
+    /// own, are behind the completion's [`View`] until the next wait; the
+    /// fds a receive got are the completion's to take.
     pub fn submit<S>(&mut self, op: Op<'_>) -> Token<S>
     where
         S: Signal + From<Completion>,
@@ -820,8 +824,11 @@ impl Ring {
             }
             let op = self.ops.remove(&token).unwrap().op;
             let receives = op.receives();
+            let sends = op.sends();
             let Completed { buf, fds } = op.complete();
-            let view = if receives {
+            // A send's bytes are its view too: the owner of a short write
+            // finds the tail there.
+            let view = if receives || sends {
                 self.store(buf)
             } else {
                 if buf.capacity() > 0 {

@@ -1,0 +1,299 @@
+//! `Ring::submit::<S>`: each completion reaches its owner as the owner's
+//! own signal, with its bytes behind a `View` until the next wait.
+
+use std::io::Write;
+use std::os::fd::AsFd;
+use std::os::unix::net::UnixStream;
+use std::time::Duration;
+
+use app::prelude::*;
+use ring::Ring;
+use ring::prelude::*;
+
+#[derive(Signal)]
+struct Got(Completion);
+
+impl From<Completion> for Got {
+    fn from(c: Completion) -> Self {
+        Got(c)
+    }
+}
+
+#[derive(Signal)]
+struct Rang(Completion);
+
+impl From<Completion> for Rang {
+    fn from(c: Completion) -> Self {
+        Rang(c)
+    }
+}
+
+/// What `Got`'s owner saw: the result and the bytes behind the view.
+#[derive(Default, Resource)]
+struct Seen(Vec<(i32, Vec<u8>)>);
+
+/// What `Rang`'s owner saw.
+#[derive(Default, Resource)]
+struct RangSeen(Vec<(i32, Vec<u8>)>);
+
+/// Every view `Got`'s owner was handed, kept past its delivery.
+#[derive(Default, Resource)]
+struct Views(Vec<View>);
+
+/// How many `IoEvent`s were broadcast.
+#[derive(Default, Resource)]
+struct IoEvents(usize);
+
+fn on_got(app: &mut App, g: &Got) {
+    let bytes = app.resource::<Ring>().view(g.0.view()).to_vec();
+    app.resource_mut::<Seen>().0.push((g.0.result(), bytes));
+    app.resource_mut::<Views>().0.push(g.0.view());
+}
+
+fn on_rang(app: &mut App, r: &Rang) {
+    let bytes = app.resource::<Ring>().view(r.0.view()).to_vec();
+    app.resource_mut::<RangSeen>().0.push((r.0.result(), bytes));
+}
+
+#[allow(deprecated)]
+fn on_io_event(app: &mut App, _: &IoEvent) {
+    app.resource_mut::<IoEvents>().0 += 1;
+}
+
+fn app() -> App {
+    let mut app = App::new();
+    app.add_module(RingModule::default())
+        .init_resource::<Seen>()
+        .init_resource::<RangSeen>()
+        .init_resource::<Views>()
+        .init_resource::<IoEvents>()
+        .system(on_got)
+        .system(on_rang)
+        .system(on_io_event);
+    app
+}
+
+/// Turn until `done` holds, at most ten turns.
+fn turn_until(app: &mut App, done: impl Fn(&App) -> bool) {
+    for _ in 0..10 {
+        if done(app) {
+            return;
+        }
+        Ring::turn(app);
+    }
+    assert!(done(app), "not done after ten turns");
+}
+
+#[test]
+fn recv_delivers_bytes_to_its_owner() {
+    let (a, mut b) = UnixStream::pair().unwrap();
+    b.write_all(b"hi").unwrap();
+    let mut app = app();
+    app.resource_mut::<Ring>().submit::<Got>(Op::Recv {
+        fd: a.as_fd(),
+        len: 64,
+        max_fds: 0,
+    });
+    Ring::turn(&mut app);
+    assert_eq!(app.resource::<Seen>().0, vec![(2, b"hi".to_vec())]);
+}
+
+#[test]
+fn recv_takes_no_more_than_len() {
+    let (a, mut b) = UnixStream::pair().unwrap();
+    b.write_all(b"hello").unwrap();
+    let mut app = app();
+    app.resource_mut::<Ring>().submit::<Got>(Op::Recv {
+        fd: a.as_fd(),
+        len: 2,
+        max_fds: 0,
+    });
+    Ring::turn(&mut app);
+    app.resource_mut::<Ring>().submit::<Got>(Op::Recv {
+        fd: a.as_fd(),
+        len: 64,
+        max_fds: 0,
+    });
+    turn_until(&mut app, |app| app.resource::<Seen>().0.len() == 2);
+    assert_eq!(
+        app.resource::<Seen>().0,
+        vec![(2, b"he".to_vec()), (3, b"llo".to_vec())]
+    );
+}
+
+#[test]
+fn read_delivers_bytes_to_its_owner() {
+    let (reader, mut writer) = std::io::pipe().unwrap();
+    writer.write_all(b"piped").unwrap();
+    let mut app = app();
+    app.resource_mut::<Ring>().submit::<Got>(Op::Read {
+        fd: reader.as_fd(),
+        len: 64,
+    });
+    Ring::turn(&mut app);
+    assert_eq!(app.resource::<Seen>().0, vec![(5, b"piped".to_vec())]);
+}
+
+#[test]
+fn timeout_delivers_etime() {
+    for clock in [Clock::Monotonic, Clock::Boot] {
+        let mut app = app();
+        app.resource_mut::<Ring>().submit::<Rang>(Op::Timeout {
+            after: Duration::from_millis(1),
+            clock,
+        });
+        Ring::turn(&mut app);
+        assert_eq!(
+            app.resource::<RangSeen>().0,
+            vec![(-libc::ETIME, Vec::new())],
+            "{clock:?}"
+        );
+        assert!(app.resource::<Seen>().0.is_empty());
+    }
+}
+
+#[test]
+fn typed_completion_is_not_an_io_event() {
+    let (a, mut b) = UnixStream::pair().unwrap();
+    b.write_all(b"hi").unwrap();
+    let mut app = app();
+    app.resource_mut::<Ring>().submit::<Got>(Op::Recv {
+        fd: a.as_fd(),
+        len: 64,
+        max_fds: 0,
+    });
+    Ring::turn(&mut app);
+    assert_eq!(app.resource::<Seen>().0.len(), 1);
+    assert_eq!(app.resource::<IoEvents>().0, 0);
+}
+
+#[test]
+fn a_view_is_empty_after_the_next_wait() {
+    let (a, mut b) = UnixStream::pair().unwrap();
+    let mut app = app();
+
+    b.write_all(b"first").unwrap();
+    app.resource_mut::<Ring>().submit::<Got>(Op::Recv {
+        fd: a.as_fd(),
+        len: 64,
+        max_fds: 0,
+    });
+    Ring::turn(&mut app);
+    let old = app.resource::<Views>().0[0];
+    assert_eq!(app.resource::<Ring>().view(old), b"first");
+
+    b.write_all(b"second").unwrap();
+    app.resource_mut::<Ring>().submit::<Got>(Op::Recv {
+        fd: a.as_fd(),
+        len: 64,
+        max_fds: 0,
+    });
+    Ring::turn(&mut app);
+    let new = app.resource::<Views>().0[1];
+    assert_ne!(old, new);
+    assert_eq!(app.resource::<Ring>().view(old), b"");
+    assert_eq!(app.resource::<Ring>().view(new), b"second");
+}
+
+#[test]
+fn two_owners_each_hear_only_their_own() {
+    let (a, mut b) = UnixStream::pair().unwrap();
+    let (c, mut d) = UnixStream::pair().unwrap();
+    b.write_all(b"for got").unwrap();
+    d.write_all(b"for rang").unwrap();
+    let mut app = app();
+    {
+        let mut ring = app.resource_mut::<Ring>();
+        ring.submit::<Got>(Op::Recv {
+            fd: a.as_fd(),
+            len: 64,
+            max_fds: 0,
+        });
+        ring.submit::<Rang>(Op::Recv {
+            fd: c.as_fd(),
+            len: 64,
+            max_fds: 0,
+        });
+    }
+    turn_until(&mut app, |app| {
+        !app.resource::<Seen>().0.is_empty() && !app.resource::<RangSeen>().0.is_empty()
+    });
+    assert_eq!(app.resource::<Seen>().0, vec![(7, b"for got".to_vec())]);
+    assert_eq!(
+        app.resource::<RangSeen>().0,
+        vec![(8, b"for rang".to_vec())]
+    );
+    assert_eq!(app.resource::<IoEvents>().0, 0);
+}
+
+#[test]
+fn old_and_typed_ops_share_a_turn() {
+    let (a, mut b) = UnixStream::pair().unwrap();
+    let (c, _d) = UnixStream::pair().unwrap();
+    b.write_all(b"typed").unwrap();
+    let mut app = app();
+    let old = {
+        let mut ring = app.resource_mut::<Ring>();
+        ring.submit::<Got>(Op::Recv {
+            fd: a.as_fd(),
+            len: 64,
+            max_fds: 0,
+        });
+        ring.sendmsg(c.as_fd(), b"old".to_vec(), vec![])
+    };
+    turn_until(&mut app, |app| {
+        !app.resource::<Seen>().0.is_empty() && app.resource::<IoEvents>().0 == 1
+    });
+    assert_eq!(app.resource::<Seen>().0, vec![(5, b"typed".to_vec())]);
+    let done = app.resource_mut::<Ring>().finish(old).unwrap();
+    assert_eq!(done.buf, b"old");
+}
+
+#[test]
+fn a_typed_completion_found_by_wait_is_delivered_by_the_next_turn() {
+    let (a, mut b) = UnixStream::pair().unwrap();
+    b.write_all(b"later").unwrap();
+    let mut app = app();
+    let events = {
+        let mut ring = app.resource_mut::<Ring>();
+        ring.submit::<Got>(Op::Recv {
+            fd: a.as_fd(),
+            len: 64,
+            max_fds: 0,
+        });
+        ring.wait()
+    };
+    assert!(events.is_empty(), "a typed completion is no IoEvent");
+    // A second wait must not recycle the undelivered completion's bytes.
+    let t = app.resource_mut::<Ring>().timeout(Duration::from_millis(1));
+    let events = app.resource_mut::<Ring>().wait();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].token, t);
+    app.resource_mut::<Ring>().finish(t).unwrap();
+    // Nothing is in flight now; `ready` keeps the turn from blocking.
+    app.resource_mut::<Ring>().timeout(Duration::from_millis(1));
+    Ring::turn(&mut app);
+    assert_eq!(app.resource::<Seen>().0, vec![(5, b"later".to_vec())]);
+}
+
+#[test]
+fn completion_debug_shows_result_and_fd_count() {
+    let mut app = app();
+    #[derive(Default, Resource)]
+    struct Printed(String);
+    fn print(app: &mut App, r: &Rang) {
+        let s = format!("{:?}", r.0);
+        assert!(r.0.take_fds().is_empty());
+        app.init_resource::<Printed>();
+        app.resource_mut::<Printed>().0 = s;
+    }
+    app.system(print);
+    app.resource_mut::<Ring>().submit::<Rang>(Op::Timeout {
+        after: Duration::from_millis(1),
+        clock: Clock::Monotonic,
+    });
+    Ring::turn(&mut app);
+    let s = app.resource::<Printed>().0.clone();
+    assert!(s.contains(&format!("{}", -libc::ETIME)), "{s}");
+    assert!(s.contains("fds: 0"), "{s}");
+}

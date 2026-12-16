@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use io_uring::{opcode, squeue, types};
 
-use crate::Completed;
+use crate::{Clock, Completed, Op};
 
 pub(crate) enum Kind {
     Recv,
@@ -32,7 +32,7 @@ pub(crate) enum Kind {
     },
 }
 
-pub(crate) struct Op {
+pub(crate) struct InFlight {
     kind: Kind,
     buf: Vec<u8>,
     fds: Vec<OwnedFd>,
@@ -51,10 +51,29 @@ fn cmsg_space(fds: usize) -> usize {
     unsafe { libc::CMSG_SPACE((fds * mem::size_of::<RawFd>()) as u32) as usize }
 }
 
-impl Op {
-    /// A receive into `buf`'s whole capacity, with control room for
-    /// `max_fds` passed fds (none if zero).
-    pub(crate) fn recv(mut buf: Vec<u8>, max_fds: usize) -> Box<Op> {
+impl InFlight {
+    /// The op for `op`, receiving or reading into `buf`, which has room
+    /// for the op's `len`. A send's bytes and fds come with the op; its
+    /// `buf` is unused.
+    pub(crate) fn from_op(op: Op<'_>, buf: Vec<u8>) -> Box<InFlight> {
+        match op {
+            Op::Recv { len, max_fds, .. } => InFlight::recv(buf, len, max_fds),
+            Op::Read { len, .. } => InFlight::read(buf, len),
+            Op::Send { bytes, fds, .. } => InFlight::send(bytes, fds),
+            Op::Poll { events, .. } => InFlight::poll(events),
+            Op::Timeout { after, clock } => InFlight::timeout(after, clock == Clock::Boot),
+        }
+    }
+
+    /// Whether the kernel writes into this op's buffer: a receive or a
+    /// read.
+    pub(crate) fn receives(&self) -> bool {
+        matches!(self.kind, Kind::Recv | Kind::Read)
+    }
+
+    /// A receive of at most `len` bytes into `buf`'s capacity, with
+    /// control room for `max_fds` passed fds (none if zero).
+    pub(crate) fn recv(mut buf: Vec<u8>, len: usize, max_fds: usize) -> Box<InFlight> {
         buf.clear();
         let cmsg = if max_fds == 0 {
             Vec::new()
@@ -66,7 +85,7 @@ impl Op {
             vec![0u8; cmsg_space(max_fds)]
         };
         // SAFETY: iovec and msghdr are plain C structs; all-zero is valid.
-        let mut op = Box::new(Op {
+        let mut op = Box::new(InFlight {
             kind: Kind::Recv,
             buf,
             fds: Vec::new(),
@@ -78,7 +97,8 @@ impl Op {
             result: None,
         });
         op.iov.iov_base = op.buf.as_mut_ptr().cast();
-        op.iov.iov_len = op.buf.capacity();
+        // Never more than the capacity: the kernel writes up to `iov_len`.
+        op.iov.iov_len = len.min(op.buf.capacity());
         op.msg.msg_iov = &raw mut op.iov;
         op.msg.msg_iovlen = 1;
         if !op.cmsg.is_empty() {
@@ -88,11 +108,14 @@ impl Op {
         op
     }
 
-    /// A read into `buf`'s whole capacity, for fds that are not sockets.
-    pub(crate) fn read(mut buf: Vec<u8>) -> Box<Op> {
+    /// A read of at most `len` bytes into `buf`'s capacity, for fds that
+    /// are not sockets. The length offered is kept in `iov_len`, which
+    /// the read's entry takes; the iovec itself is not handed to the
+    /// kernel.
+    pub(crate) fn read(mut buf: Vec<u8>, len: usize) -> Box<InFlight> {
         buf.clear();
         // SAFETY: as in `recv`.
-        Box::new(Op {
+        let mut op = Box::new(InFlight {
             kind: Kind::Read,
             buf,
             fds: Vec::new(),
@@ -102,11 +125,14 @@ impl Op {
             cmsg: Vec::new(),
             ts: types::Timespec::new(),
             result: None,
-        })
+        });
+        // Never more than the capacity: the kernel writes up to this.
+        op.iov.iov_len = len.min(op.buf.capacity());
+        op
     }
 
     /// A send of `buf` with `fds` as `SCM_RIGHTS`.
-    pub(crate) fn send(buf: Vec<u8>, fds: Vec<OwnedFd>) -> Box<Op> {
+    pub(crate) fn send(buf: Vec<u8>, fds: Vec<OwnedFd>) -> Box<InFlight> {
         let raw_fds: Vec<RawFd> = fds.iter().map(|f| f.as_raw_fd()).collect();
         let cmsg = if raw_fds.is_empty() {
             Vec::new()
@@ -114,7 +140,7 @@ impl Op {
             vec![0u8; cmsg_space(raw_fds.len())]
         };
         // SAFETY: as in `recv`.
-        let mut op = Box::new(Op {
+        let mut op = Box::new(InFlight {
             kind: Kind::Send,
             buf,
             fds,
@@ -152,9 +178,9 @@ impl Op {
 
     /// A timeout that completes after `after` with `-ETIME`, on
     /// `CLOCK_BOOTTIME` when `boottime`.
-    pub(crate) fn timeout(after: Duration, boottime: bool) -> Box<Op> {
+    pub(crate) fn timeout(after: Duration, boottime: bool) -> Box<InFlight> {
         // SAFETY: as in `recv`.
-        Box::new(Op {
+        Box::new(InFlight {
             kind: Kind::Timeout { boottime },
             buf: Vec::new(),
             fds: Vec::new(),
@@ -170,10 +196,10 @@ impl Op {
     }
 
     /// A one-shot readiness poll. Successful completions carry readiness flags.
-    pub(crate) fn poll(events: u32) -> Box<Op> {
+    pub(crate) fn poll(events: u32) -> Box<InFlight> {
         // SAFETY: all-zero is valid for iovec and msghdr.
         // Neither structure is used by this operation.
-        Box::new(Op {
+        Box::new(InFlight {
             kind: Kind::Poll { events },
             buf: Vec::new(),
             fds: Vec::new(),
@@ -186,8 +212,8 @@ impl Op {
         })
     }
 
-    pub(crate) fn cancel(target: u64) -> Box<Op> {
-        Box::new(Op {
+    pub(crate) fn cancel(target: u64) -> Box<InFlight> {
+        Box::new(InFlight {
             kind: Kind::AsyncCancel { target },
             buf: Vec::new(),
             fds: Vec::new(),
@@ -214,7 +240,7 @@ impl Op {
                 .build(),
             // `u64::MAX` reads from the current position, not at an offset.
             Kind::Read => {
-                let len = self.buf.capacity().min(u32::MAX as usize) as u32;
+                let len = self.iov.iov_len.min(u32::MAX as usize) as u32;
                 opcode::Read::new(types::Fd(fd), self.buf.as_mut_ptr(), len)
                     .offset(u64::MAX)
                     .build()
@@ -256,7 +282,7 @@ impl Op {
     }
 }
 
-impl Drop for Op {
+impl Drop for InFlight {
     /// A completed receive that was never `finish`ed still has its fds
     /// installed in our fd table by the kernel; take them and drop them
     /// here so they are not leaked. `complete` already zeroes
@@ -325,7 +351,7 @@ pub(crate) fn push(uring: &mut io_uring::IoUring, entry: squeue::Entry) {
 /// the kernel, so the second push has the entire queue to itself and can
 /// only fail if the queue has no slots at all.
 pub(crate) fn try_push(uring: &mut io_uring::IoUring, entry: squeue::Entry) -> io::Result<()> {
-    // SAFETY: the entry's pointers live in a boxed `Op` kept by the
+    // SAFETY: the entry's pointers live in a boxed `InFlight` kept by the
     // ring until its completion is finished.
     if unsafe { uring.submission().push(&entry) }.is_ok() {
         return Ok(());
@@ -338,7 +364,7 @@ pub(crate) fn try_push(uring: &mut io_uring::IoUring, entry: squeue::Entry) -> i
 
 /// The submission entry that asks the kernel to cancel the op submitted
 /// with `target` as its `user_data`. Unlike `entry`, this holds no
-/// pointer into an `Op`, so it needs no unsafe to build.
+/// pointer into an `InFlight`, so it needs no unsafe to build.
 pub(crate) fn cancel_entry(target: u64) -> squeue::Entry {
     opcode::AsyncCancel::new(target).build().user_data(0)
 }

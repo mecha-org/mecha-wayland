@@ -8,7 +8,12 @@
 //!   [`Ring::timeout`] or [`Ring::poll`], and gets a [`Token`].
 //!   The ring owns the op's buffers until [`Ring::finish`] gives them
 //!   back as a [`Completed`]; the submitter keeps the fd open until then.
-//! - Every completion is one [`IoEvent`] signal. The module that owns
+//! - Or a module [`Ring::submit`]s an [`Op`] and names the signal its
+//!   completion is delivered as: `submit::<S>` raises one `S` from the
+//!   [`Completion`], to `S`'s systems alone. A receive's bytes are behind
+//!   the completion's [`View`] ([`Ring::view`]) until the ring's next
+//!   wait; its fds are the completion's to take.
+//! - Every completion of the old API's ops is one [`IoEvent`] signal. The module that owns
 //!   the token finishes it; every other module ignores it. An op its owner
 //!   no longer wants (a timeout made moot) is [`Ring::abandon`]ed: the
 //!   ring finishes it, and its owner forgets the token.
@@ -50,8 +55,12 @@
 //! assert_eq!(done.buf, b"hi");
 //! ```
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
+use std::fmt;
+use std::hash::{Hash, Hasher};
 use std::io;
+use std::marker::PhantomData;
 use std::os::fd::{AsRawFd, BorrowedFd, OwnedFd, RawFd};
 use std::process::ExitCode;
 use std::time::Duration;
@@ -61,23 +70,211 @@ use io_uring::IoUring;
 
 mod op;
 
-use op::Op;
+use op::InFlight;
 
 pub mod prelude {
-    pub use crate::{BeforeWait, Completed, IoEvent, Ring, RingModule, Stop, Token};
+    pub use crate::{
+        BeforeWait, Clock, Completed, Completion, IoEvent, Op, Ring, RingModule, Stop, Token, View,
+    };
 }
 
-/// The name of one submitted op. Never reused within a run.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Token(u64);
+/// The name of one submitted op, whose completion is delivered as an
+/// `S`. Never reused within a run. The ops of [`Ring::recvmsg`] and its
+/// kin are tokens whose completion is an [`IoEvent`].
+pub struct Token<S = IoEvent> {
+    raw: u64,
+    _s: PhantomData<fn() -> S>,
+}
+
+impl<S> Token<S> {
+    fn new(raw: u64) -> Self {
+        Token {
+            raw,
+            _s: PhantomData,
+        }
+    }
+}
 
 impl Token {
     /// Tests only: a token by number, for a test that wants one the ring
     /// never issued. Never construct one to pass to [`Ring::finish`] in
     /// real code; the ring is the only thing that names its ops.
     pub fn from_raw(raw: u64) -> Self {
-        Token(raw)
+        Token::new(raw)
     }
+}
+
+// By hand: derived impls would ask the same of `S`, which is only a name.
+impl<S> Clone for Token<S> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<S> Copy for Token<S> {}
+
+impl<S> PartialEq for Token<S> {
+    fn eq(&self, other: &Self) -> bool {
+        self.raw == other.raw
+    }
+}
+
+impl<S> Eq for Token<S> {}
+
+impl<S> Hash for Token<S> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.raw.hash(state);
+    }
+}
+
+impl<S> fmt::Debug for Token<S> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("Token").field(&self.raw).finish()
+    }
+}
+
+/// One operation for [`Ring::submit`]. An op on an fd needs the fd open
+/// until its completion is delivered.
+#[non_exhaustive]
+pub enum Op<'fd> {
+    /// Receive at most `len` bytes from a socket, with room for `max_fds`
+    /// passed fds.
+    Recv {
+        fd: BorrowedFd<'fd>,
+        len: usize,
+        max_fds: usize,
+    },
+    /// Read at most `len` bytes from an fd that is not a socket, such as
+    /// a pipe or inotify.
+    Read { fd: BorrowedFd<'fd>, len: usize },
+    /// Send `bytes` with `fds` attached. The ring drops the fds once the
+    /// send completes.
+    Send {
+        fd: BorrowedFd<'fd>,
+        bytes: Vec<u8>,
+        fds: Vec<OwnedFd>,
+    },
+    /// Watch `fd` once for readiness matching the `poll(2)` mask
+    /// `events`; the result is the readiness flags.
+    Poll { fd: BorrowedFd<'fd>, events: u32 },
+    /// Complete with `-ETIME` after `after`, on `clock`.
+    Timeout { after: Duration, clock: Clock },
+}
+
+/// The clock a [`Op::Timeout`] runs on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Clock {
+    /// `CLOCK_MONOTONIC`, which stands still in suspend.
+    Monotonic,
+    /// `CLOCK_BOOTTIME`, which counts time asleep: for a wait that is
+    /// about wall time passing, such as a lockout. Due while asleep, it
+    /// completes as the system wakes.
+    Boot,
+}
+
+/// Where a completion's bytes are, for [`Ring::view`]: valid until the
+/// ring's next wait, empty after.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct View {
+    slot: u32,
+    generation: u32,
+}
+
+impl View {
+    /// A view of nothing: no slot has this number.
+    const NONE: View = View {
+        slot: u32::MAX,
+        generation: 0,
+    };
+}
+
+/// One completion of a [`Ring::submit`]ted op, as its owner's signal
+/// carries it: the raw io_uring result (bytes moved, readiness flags, or
+/// a negative errno), the bytes received, and the fds that came with
+/// them.
+pub struct Completion {
+    result: i32,
+    view: View,
+    fds: Cell<Vec<OwnedFd>>,
+    /// For [`IoEvent`]s: the op's raw token.
+    token: u64,
+}
+
+impl Completion {
+    /// The raw io_uring result.
+    pub fn result(&self) -> i32 {
+        self.result
+    }
+
+    /// The bytes a receive or read got, for [`Ring::view`]. Empty for
+    /// every other op.
+    pub fn view(&self) -> View {
+        self.view
+    }
+
+    /// The fds a receive got. The first call takes them; later calls get
+    /// none. Those nobody takes close when the completion drops.
+    pub fn take_fds(&self) -> Vec<OwnedFd> {
+        self.fds.take()
+    }
+}
+
+impl Completion {
+    /// An old-API op's completion: the result alone, its buffers left for
+    /// [`Ring::finish`].
+    fn shell(token: u64, result: i32) -> Self {
+        Completion {
+            result,
+            view: View::NONE,
+            fds: Cell::new(Vec::new()),
+            token,
+        }
+    }
+}
+
+impl fmt::Debug for Completion {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let fds = self.fds.take();
+        let count = fds.len();
+        self.fds.set(fds);
+        f.debug_struct("Completion")
+            .field("result", &self.result)
+            .field("fds", &count)
+            .finish()
+    }
+}
+
+/// What a completion is handed to: raise it as its owner's signal.
+type Deliver = fn(&mut App, Completion);
+
+fn deliver_as<S: Signal + From<Completion>>(app: &mut App, c: Completion) {
+    app.signal(S::from(c));
+}
+
+fn deliver_io_event(app: &mut App, c: Completion) {
+    app.signal(IoEvent {
+        token: Token::new(c.token),
+        result: c.result,
+    });
+}
+
+/// One op in flight, or, for the old API, one completed and not yet
+/// finished.
+struct Entry {
+    op: Box<InFlight>,
+    deliver: Deliver,
+    /// Kept after its completion for [`Ring::finish`]; otherwise it
+    /// leaves `ops` as it completes.
+    finishable: bool,
+}
+
+/// One completion on its way to its owner.
+struct Ready {
+    deliver: Deliver,
+    completion: Completion,
+    /// An old-API completion: [`Ring::wait`] and [`Ring::ready`] return
+    /// it as an [`IoEvent`].
+    io_event: bool,
 }
 
 /// One completion. `result` is the raw io_uring result: bytes moved,
@@ -130,9 +327,19 @@ pub struct Completed {
 #[derive(Resource)]
 pub struct Ring {
     uring: IoUring,
-    ops: HashMap<u64, Box<Op>>,
+    ops: HashMap<u64, Entry>,
     next: u64,
-    done: Vec<IoEvent>,
+    /// Completions not yet delivered, in completion order.
+    ready: Vec<Ready>,
+    /// The bytes of delivered completions, by [`View`] slot, each with
+    /// its generation: until the next wait.
+    slab: Vec<(u32, Vec<u8>)>,
+    /// Slab slots free for reuse.
+    free: Vec<u32>,
+    /// Slab slots in use.
+    taken: Vec<u32>,
+    /// Empty buffers for the next receives and reads.
+    pool: Vec<Vec<u8>>,
     /// Ops in flight that nobody owns any more, the abandoned ones and the
     /// cancels sent for them: finished here as they complete, unsignalled.
     abandoned: HashSet<u64>,
@@ -150,7 +357,11 @@ impl Ring {
             uring: IoUring::new(entries).expect("io_uring setup"),
             ops: HashMap::new(),
             next: 1,
-            done: Vec::new(),
+            ready: Vec::new(),
+            slab: Vec::new(),
+            free: Vec::new(),
+            taken: Vec::new(),
+            pool: Vec::new(),
             abandoned: HashSet::new(),
             stopped: None,
         }
@@ -160,25 +371,36 @@ impl Ring {
     /// with room for `max_fds` passed fds. On finish, `buf` holds the
     /// bytes received and `fds` the fds that came with them.
     pub fn recvmsg(&mut self, fd: BorrowedFd<'_>, buf: Vec<u8>, max_fds: usize) -> Token {
-        self.submit(fd, Op::recv(buf, max_fds))
+        let len = buf.capacity();
+        Token::new(self.submit_with(Op::Recv { fd, len, max_fds }, buf, deliver_io_event, true))
     }
 
     /// Read into `buf`'s capacity from a non-socket fd, such as inotify.
     pub fn read(&mut self, fd: BorrowedFd<'_>, buf: Vec<u8>) -> Token {
-        self.submit(fd, Op::read(buf))
+        let len = buf.capacity();
+        Token::new(self.submit_with(Op::Read { fd, len }, buf, deliver_io_event, true))
     }
 
     /// Send `buf` with `fds` attached. On finish, both come back so the
     /// caller can reuse the buffer and drop the fds.
     pub fn sendmsg(&mut self, fd: BorrowedFd<'_>, buf: Vec<u8>, fds: Vec<OwnedFd>) -> Token {
-        self.submit(fd, Op::send(buf, fds))
+        let op = Op::Send {
+            fd,
+            bytes: buf,
+            fds,
+        };
+        Token::new(self.submit_with(op, Vec::new(), deliver_io_event, true))
     }
 
     /// A completion after `after`, with result `-ETIME`. Finish it like
     /// any other op; its `Completed` is empty. Dropping the ring cancels
     /// it.
     pub fn timeout(&mut self, after: Duration) -> Token {
-        self.submit_raw(-1, Op::timeout(after, false))
+        let op = Op::Timeout {
+            after,
+            clock: Clock::Monotonic,
+        };
+        Token::new(self.submit_with(op, Vec::new(), deliver_io_event, true))
     }
 
     /// [`Ring::timeout`], counting time the system spends asleep: on
@@ -187,7 +409,11 @@ impl Ring {
     /// such as a lockout: due while asleep, it completes as the system
     /// wakes.
     pub fn timeout_boottime(&mut self, after: Duration) -> Token {
-        self.submit_raw(-1, Op::timeout(after, true))
+        let op = Op::Timeout {
+            after,
+            clock: Clock::Boot,
+        };
+        Token::new(self.submit_with(op, Vec::new(), deliver_io_event, true))
     }
 
     /// Watch `fd` once for readiness matching the `poll(2)` mask `events`.
@@ -198,7 +424,7 @@ impl Ring {
     /// No bytes are read or written. Keep `fd` open until the operation is
     /// finished; submit another poll to watch for readiness again.
     pub fn poll(&mut self, fd: BorrowedFd<'_>, events: u32) -> Token {
-        self.submit(fd, Op::poll(events))
+        Token::new(self.submit_with(Op::Poll { fd, events }, Vec::new(), deliver_io_event, true))
     }
 
     /// Ask the kernel to cancel `target`. Both complete as any op does:
@@ -207,7 +433,7 @@ impl Ring {
     /// must see the target out (it holds what the op uses), not one that
     /// just stops caring: that is [`Ring::abandon`].
     pub fn cancel(&mut self, target: Token) -> Token {
-        self.submit_raw(-1, Op::cancel(target.0))
+        Token::new(self.push_op(-1, InFlight::cancel(target.raw), deliver_io_event, true))
     }
 
     /// Give `token`'s op up: the ring finishes it, and its owner forgets
@@ -217,45 +443,112 @@ impl Ring {
     /// finished now: an [`IoEvent`] for it still on its way finds no owner.
     /// A token finished or unknown does nothing.
     pub fn abandon(&mut self, token: Token) {
-        match self.ops.get(&token.0).map(|op| op.result.is_some()) {
+        match self.ops.get(&token.raw).map(|e| e.op.result.is_some()) {
             None => {}
             Some(true) => {
-                self.ops.remove(&token.0);
+                self.ops.remove(&token.raw);
             }
             Some(false) => {
-                self.abandoned.insert(token.0);
-                let cancel = self.submit_raw(-1, Op::cancel(token.0));
-                self.abandoned.insert(cancel.0);
+                self.abandoned.insert(token.raw);
+                let cancel = self.push_op(-1, InFlight::cancel(token.raw), deliver_io_event, true);
+                self.abandoned.insert(cancel);
             }
         }
     }
 
-    /// An op on `fd`, into the kernel now, while `fd` is the submitter's:
-    /// the kernel takes the file then, so a close later (an owner dropped
-    /// before the ring) can't send the op to whatever reuses the number.
-    /// If this fails, the op goes with the next submit. Ops on no fd wait
-    /// for the next submit anyway.
-    fn submit(&mut self, fd: BorrowedFd<'_>, op: Box<Op>) -> Token {
-        let token = self.submit_raw(fd.as_raw_fd(), op);
-        let _ = self.uring.submit();
+    /// Submit `op`; its completion is delivered to its owner as an `S`,
+    /// once, in a [`Ring::turn`]. A receive's or read's bytes are behind
+    /// the completion's [`View`] until the next wait; the fds a receive
+    /// got are the completion's to take.
+    pub fn submit<S>(&mut self, op: Op<'_>) -> Token<S>
+    where
+        S: Signal + From<Completion>,
+    {
+        let buf = match op {
+            Op::Recv { len, .. } | Op::Read { len, .. } => self.buffer(len),
+            _ => Vec::new(),
+        };
+        Token::new(self.submit_with(op, buf, deliver_as::<S>, false))
+    }
+
+    /// The bytes behind `view`: empty once the ring has waited again, and
+    /// for a view of no bytes.
+    pub fn view(&self, view: View) -> &[u8] {
+        match self.slab.get(view.slot as usize) {
+            Some((generation, buf)) if *generation == view.generation => buf,
+            _ => &[],
+        }
+    }
+
+    /// An empty buffer with room for `len` bytes: a recycled one if any is
+    /// big enough.
+    fn buffer(&mut self, len: usize) -> Vec<u8> {
+        match self.pool.iter().position(|b| b.capacity() >= len) {
+            Some(i) => self.pool.swap_remove(i),
+            None => Vec::with_capacity(len),
+        }
+    }
+
+    /// `op` into the kernel, receiving or reading into `buf`; its
+    /// completion goes to `deliver`, and stays for [`Ring::finish`] when
+    /// `finishable`.
+    ///
+    /// An op on an fd goes into the kernel now, while the fd is the
+    /// submitter's: the kernel takes the file then, so a close later (an
+    /// owner dropped before the ring) can't send the op to whatever reuses
+    /// the number. If this fails, the op goes with the next submit. Ops on
+    /// no fd wait for the next submit anyway.
+    fn submit_with(&mut self, op: Op<'_>, buf: Vec<u8>, deliver: Deliver, finishable: bool) -> u64 {
+        let fd = match &op {
+            Op::Recv { fd, .. }
+            | Op::Read { fd, .. }
+            | Op::Send { fd, .. }
+            | Op::Poll { fd, .. } => Some(fd.as_raw_fd()),
+            Op::Timeout { .. } => None,
+        };
+        let token = self.push_op(
+            fd.unwrap_or(-1),
+            InFlight::from_op(op, buf),
+            deliver,
+            finishable,
+        );
+        if fd.is_some() {
+            let _ = self.uring.submit();
+        }
         token
     }
 
-    fn submit_raw(&mut self, fd: RawFd, mut op: Box<Op>) -> Token {
+    fn push_op(
+        &mut self,
+        fd: RawFd,
+        mut op: Box<InFlight>,
+        deliver: Deliver,
+        finishable: bool,
+    ) -> u64 {
         let token = self.next;
         self.next += 1;
         let entry = op.entry(fd).user_data(token);
-        self.ops.insert(token, op);
+        self.ops.insert(
+            token,
+            Entry {
+                op,
+                deliver,
+                finishable,
+            },
+        );
         op::push(&mut self.uring, entry);
-        Token(token)
+        token
     }
 
     /// Take the op's buffers after its `IoEvent`. `None` if the token is
     /// not an op of this ring or was finished already.
     pub fn finish(&mut self, token: Token) -> Option<Completed> {
-        let op = self.ops.get(&token.0)?;
-        op.result?;
-        Some(self.ops.remove(&token.0).unwrap().complete())
+        let entry = self.ops.get(&token.raw)?;
+        if !entry.finishable {
+            return None;
+        }
+        entry.op.result?;
+        Some(self.ops.remove(&token.raw).unwrap().op.complete())
     }
 
     /// Whether a [`Stop`] signal has been seen; the runner ends the loop
@@ -271,7 +564,9 @@ impl Ring {
     }
 
     /// Submit and block for at least one completion; return every
-    /// completion in completion order. `EINTR` is retried.
+    /// completion of the old API's ops, in completion order. `EINTR` is
+    /// retried. A [`Ring::submit`]ted op's completion is no [`IoEvent`]:
+    /// it waits for the next [`Ring::turn`] to be delivered.
     ///
     /// # Panics
     ///
@@ -279,6 +574,43 @@ impl Ring {
     /// `EINTR`: the ring is then in a state no caller can recover from,
     /// and a wait that returned no completion would spin the runner.
     pub fn wait(&mut self) -> Vec<IoEvent> {
+        self.wait_in();
+        self.io_events()
+    }
+
+    /// Submit, and return the old API's completions already in without
+    /// waiting for any, in completion order. `EINTR` is retried. As in
+    /// [`Ring::wait`], a [`Ring::submit`]ted op's completion waits for the
+    /// next turn.
+    ///
+    /// # Panics
+    ///
+    /// If the kernel refuses `submit` with anything other than `EINTR`,
+    /// as [`Ring::wait`] does.
+    pub fn ready(&mut self) -> Vec<IoEvent> {
+        self.ready_in();
+        self.io_events()
+    }
+
+    /// The old API's completions out of `ready`, as `IoEvent`s; the rest
+    /// stay.
+    fn io_events(&mut self) -> Vec<IoEvent> {
+        let mut out = Vec::new();
+        self.ready.retain(|r| {
+            if r.io_event {
+                out.push(IoEvent {
+                    token: Token::new(r.completion.token),
+                    result: r.completion.result,
+                });
+            }
+            !r.io_event
+        });
+        out
+    }
+
+    /// [`Ring::wait`], into `ready`.
+    fn wait_in(&mut self) {
+        self.recycle();
         loop {
             match self.uring.submit_and_wait(1) {
                 Ok(_) => break,
@@ -286,17 +618,12 @@ impl Ring {
                 Err(e) => panic!("io_uring submit_and_wait: {e}"),
             }
         }
-        self.completions()
+        self.completions();
     }
 
-    /// Submit, and return the completions already in without waiting for
-    /// any, in completion order. `EINTR` is retried.
-    ///
-    /// # Panics
-    ///
-    /// If the kernel refuses `submit` with anything other than `EINTR`,
-    /// as [`Ring::wait`] does.
-    pub fn ready(&mut self) -> Vec<IoEvent> {
+    /// [`Ring::ready`], into `ready`.
+    fn ready_in(&mut self) {
+        self.recycle();
         loop {
             match self.uring.submit() {
                 Ok(_) => break,
@@ -304,28 +631,112 @@ impl Ring {
                 Err(e) => panic!("io_uring submit: {e}"),
             }
         }
-        self.completions()
+        self.completions();
     }
 
-    /// Every completion in the queue, recorded on its op.
-    fn completions(&mut self) -> Vec<IoEvent> {
-        let mut out = std::mem::take(&mut self.done);
-        for cqe in self.uring.completion() {
-            let token = cqe.user_data();
-            let result = cqe.result();
+    /// Free every slab slot in use, but those of completions still to be
+    /// delivered: their views go stale, their buffers to the pool.
+    fn recycle(&mut self) {
+        let Ring {
+            slab,
+            free,
+            taken,
+            pool,
+            ready,
+            ..
+        } = self;
+        taken.retain(|&slot| {
+            if ready.iter().any(|r| r.completion.view.slot == slot) {
+                return true;
+            }
+            let (generation, buf) = &mut slab[slot as usize];
+            *generation = generation.wrapping_add(1);
+            let mut buf = std::mem::take(buf);
+            buf.clear();
+            pool.push(buf);
+            free.push(slot);
+            false
+        });
+    }
+
+    /// `buf` in a slab slot, behind the returned view.
+    fn store(&mut self, buf: Vec<u8>) -> View {
+        let slot = match self.free.pop() {
+            Some(slot) => {
+                self.slab[slot as usize].1 = buf;
+                slot
+            }
+            None => {
+                self.slab.push((0, buf));
+                (self.slab.len() - 1) as u32
+            }
+        };
+        self.taken.push(slot);
+        View {
+            slot,
+            generation: self.slab[slot as usize].0,
+        }
+    }
+
+    /// Every completion in the queue, onto `ready`. An old-API op stays
+    /// for [`Ring::finish`] and its completion is an empty shell; any
+    /// other op leaves `ops` now, its bytes into the slab and its fds into
+    /// the completion.
+    fn completions(&mut self) {
+        // Collected first: storing needs `self` while the queue borrows it.
+        let cqes: Vec<(u64, i32)> = self
+            .uring
+            .completion()
+            .map(|cqe| (cqe.user_data(), cqe.result()))
+            .collect();
+        for (token, result) in cqes {
             if self.abandoned.remove(&token) {
                 self.ops.remove(&token);
                 continue;
             }
-            if let Some(op) = self.ops.get_mut(&token) {
-                op.result = Some(result);
+            let Some(entry) = self.ops.get_mut(&token) else {
+                // No op of ours (any more): an `IoEvent`, as it always was.
+                self.ready.push(Ready {
+                    deliver: deliver_io_event,
+                    completion: Completion::shell(token, result),
+                    io_event: true,
+                });
+                continue;
+            };
+            entry.op.result = Some(result);
+            let deliver = entry.deliver;
+            if entry.finishable {
+                self.ready.push(Ready {
+                    deliver,
+                    completion: Completion::shell(token, result),
+                    io_event: true,
+                });
+                continue;
             }
-            out.push(IoEvent {
-                token: Token(token),
-                result,
+            let op = self.ops.remove(&token).unwrap().op;
+            let receives = op.receives();
+            let Completed { buf, fds } = op.complete();
+            let view = if receives {
+                self.store(buf)
+            } else {
+                if buf.capacity() > 0 {
+                    let mut buf = buf;
+                    buf.clear();
+                    self.pool.push(buf);
+                }
+                View::NONE
+            };
+            self.ready.push(Ready {
+                deliver,
+                completion: Completion {
+                    result,
+                    view,
+                    fds: Cell::new(fds),
+                    token,
+                },
+                io_event: false,
             });
         }
-        out
     }
 }
 
@@ -334,7 +745,7 @@ impl Ring {
     fn pending(&self) -> Vec<u64> {
         self.ops
             .iter()
-            .filter(|(_, op)| op.result.is_none())
+            .filter(|(_, e)| e.op.result.is_none())
             .map(|(&token, _)| token)
             .collect()
     }
@@ -348,8 +759,8 @@ impl Ring {
     /// run is sound; a write into freed memory is not.
     fn leak_pending(&mut self) {
         for token in self.pending() {
-            if let Some(op) = self.ops.remove(&token) {
-                let _ = Box::leak(op);
+            if let Some(e) = self.ops.remove(&token) {
+                let _ = Box::leak(e.op);
             }
         }
     }
@@ -372,7 +783,7 @@ impl Drop for Ring {
                 return;
             }
         }
-        while self.ops.values().any(|op| op.result.is_none()) {
+        while self.ops.values().any(|e| e.op.result.is_none()) {
             match self.uring.submit_and_wait(1) {
                 Ok(_) => {}
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
@@ -384,8 +795,8 @@ impl Drop for Ring {
             for cqe in self.uring.completion() {
                 let token = cqe.user_data();
                 let result = cqe.result();
-                if let Some(op) = self.ops.get_mut(&token) {
-                    op.result = Some(result);
+                if let Some(e) = self.ops.get_mut(&token) {
+                    e.op.result = Some(result);
                 }
             }
         }
@@ -395,22 +806,32 @@ impl Drop for Ring {
 impl Ring {
     /// One turn: signal [`BeforeWait`] and flush; submit, then block for
     /// at least one completion, or, while work is left
-    /// ([`App::has_pending_work`]), take only the completions already in;
-    /// signal one [`IoEvent`] per completion, in completion order; flush.
-    /// A blocking turn with no op in flight blocks forever.
+    /// ([`App::has_pending_work`]) or a completion is still to be
+    /// delivered, take only the completions already in; deliver each
+    /// completion, in completion order, as its owner's signal (an
+    /// [`IoEvent`] for the old API's ops); flush. A blocking turn with no
+    /// op in flight blocks forever.
     pub fn turn(app: &mut App) {
         app.signal(BeforeWait);
         app.flush();
         let busy = app.has_pending_work();
-        let mut events = {
+        let mut ready = {
             let mut ring = app.resource_mut::<Ring>();
-            if busy { ring.ready() } else { ring.wait() }
+            if busy || !ring.ready.is_empty() {
+                ring.ready_in();
+            } else {
+                ring.wait_in();
+            }
+            std::mem::take(&mut ring.ready)
         };
-        for e in events.drain(..) {
-            app.signal(e);
+        for r in ready.drain(..) {
+            (r.deliver)(app, r.completion);
         }
         app.flush();
-        app.resource_mut::<Ring>().done = events;
+        let mut ring = app.resource_mut::<Ring>();
+        if ring.ready.is_empty() {
+            ring.ready = ready;
+        }
     }
 }
 

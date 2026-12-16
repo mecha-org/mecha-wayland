@@ -1033,12 +1033,13 @@ mod tests {
 
     use super::*;
 
+    /// Heard by nobody: the test reads the ring, not the completions.
     #[derive(Signal)]
-    struct Sent(Completion);
+    struct Sent;
 
     impl From<Completion> for Sent {
-        fn from(c: Completion) -> Self {
-            Sent(c)
+        fn from(_: Completion) -> Self {
+            Sent
         }
     }
 

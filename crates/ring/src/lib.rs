@@ -373,6 +373,25 @@ pub struct Completed {
     pub fds: Vec<OwnedFd>,
 }
 
+/// The most buffers [`Ring`]'s pool keeps for the next receives and
+/// reads; one more is dropped.
+const POOL_MAX: usize = 32;
+
+/// The largest buffer the pool keeps, in bytes: a bigger one is dropped
+/// rather than held for a rare large op.
+const POOL_BUF_MAX: usize = 64 * 1024;
+
+/// Keep `buf`, emptied, for a later receive or read, unless the pool is
+/// full or `buf` is too big (or has no room at all) to be worth keeping.
+fn pool_keep(pool: &mut Vec<Vec<u8>>, mut buf: Vec<u8>) {
+    let capacity = buf.capacity();
+    if capacity == 0 || capacity > POOL_BUF_MAX || pool.len() >= POOL_MAX {
+        return;
+    }
+    buf.clear();
+    pool.push(buf);
+}
+
 /// The io_uring, every op in flight, and the bytes of the completions
 /// delivered since the last wait. An op on an fd goes to the kernel as
 /// it is made, which takes its own hold on the file; the submitter keeps
@@ -398,7 +417,8 @@ pub struct Ring {
     free: Vec<u32>,
     /// Slab slots in use.
     taken: Vec<u32>,
-    /// Empty buffers for the next receives and reads.
+    /// Empty buffers for the next receives and reads: at most
+    /// `POOL_MAX`, none bigger than `POOL_BUF_MAX`.
     pool: Vec<Vec<u8>>,
     /// Ops in flight that nobody owns any more, the abandoned ones and the
     /// cancels sent for them: finished here as they complete, unsignalled.
@@ -566,10 +586,17 @@ impl Ring {
         }
     }
 
-    /// An empty buffer with room for `len` bytes: a recycled one if any is
-    /// big enough.
+    /// An empty buffer with room for `len` bytes: the smallest recycled
+    /// one big enough, if any.
     fn buffer(&mut self, len: usize) -> Vec<u8> {
-        match self.pool.iter().position(|b| b.capacity() >= len) {
+        let best = self
+            .pool
+            .iter()
+            .enumerate()
+            .filter(|(_, b)| b.capacity() >= len)
+            .min_by_key(|(_, b)| b.capacity())
+            .map(|(i, _)| i);
+        match best {
             Some(i) => self.pool.swap_remove(i),
             None => Vec::with_capacity(len),
         }
@@ -754,9 +781,7 @@ impl Ring {
             }
             let (generation, buf) = &mut slab[slot as usize];
             *generation = generation.wrapping_add(1);
-            let mut buf = std::mem::take(buf);
-            buf.clear();
-            pool.push(buf);
+            pool_keep(pool, std::mem::take(buf));
             free.push(slot);
             false
         });
@@ -831,11 +856,7 @@ impl Ring {
             let view = if receives || sends {
                 self.store(buf)
             } else {
-                if buf.capacity() > 0 {
-                    let mut buf = buf;
-                    buf.clear();
-                    self.pool.push(buf);
-                }
+                pool_keep(&mut self.pool, buf);
                 View::NONE
             };
             self.ready.push(Ready {
@@ -992,5 +1013,82 @@ impl Module for RingModule {
     fn install(self, app: &mut App) {
         app.insert_resource(Ring::new(self.entries));
         app.system(on_stop).set_runner(run);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::fd::AsFd;
+    use std::os::unix::net::UnixStream;
+
+    use super::*;
+
+    #[derive(Signal)]
+    struct Sent(Completion);
+
+    impl From<Completion> for Sent {
+        fn from(c: Completion) -> Self {
+            Sent(c)
+        }
+    }
+
+    #[test]
+    fn the_pool_stays_bounded_after_many_sends() {
+        let (a, b) = UnixStream::pair().unwrap();
+        b.set_nonblocking(true).unwrap();
+        let mut app = App::new();
+        app.add_module(RingModule::default());
+        for round in 0..4 {
+            {
+                let mut ring = app.resource_mut::<Ring>();
+                for i in 0..40 {
+                    ring.submit::<Sent>(Op::Send {
+                        fd: a.as_fd(),
+                        bytes: vec![0; 1 + round * 40 + i],
+                        fds: Vec::new(),
+                    });
+                }
+            }
+            while !app.resource::<Ring>().ops.is_empty() {
+                Ring::turn(&mut app);
+            }
+            // Keep the peer's queue from filling.
+            let mut sink = [0u8; 8192];
+            while std::io::Read::read(&mut &b, &mut sink).is_ok_and(|n| n > 0) {}
+        }
+        // A wait recycles the last round's views.
+        app.resource_mut::<Ring>().submit::<Sent>(Op::Timeout {
+            after: Duration::from_millis(1),
+            clock: Clock::Monotonic,
+        });
+        Ring::turn(&mut app);
+        let ring = app.resource::<Ring>();
+        assert!(!ring.pool.is_empty(), "the sends' buffers were recycled");
+        // The ruling's number, not `POOL_MAX`: the test holds the bound.
+        assert!(ring.pool.len() <= 32, "{} pooled", ring.pool.len());
+    }
+
+    #[test]
+    fn the_pool_drops_a_buffer_too_big_to_keep() {
+        let mut pool = Vec::new();
+        pool_keep(&mut pool, Vec::with_capacity(POOL_BUF_MAX + 1));
+        pool_keep(&mut pool, Vec::new());
+        assert!(pool.is_empty());
+        pool_keep(&mut pool, Vec::with_capacity(POOL_BUF_MAX));
+        assert_eq!(pool.len(), 1);
+    }
+
+    #[test]
+    fn a_buffer_is_the_smallest_pooled_one_big_enough() {
+        let mut ring = Ring::new(8);
+        for capacity in [4096, 128, 1024, 64] {
+            pool_keep(&mut ring.pool, Vec::with_capacity(capacity));
+        }
+        let buf = ring.buffer(100);
+        assert!((128..1024).contains(&buf.capacity()), "{}", buf.capacity());
+        assert_eq!(ring.pool.len(), 3);
+        // None big enough: a new one, the pool untouched.
+        assert!(ring.buffer(8192).capacity() >= 8192);
+        assert_eq!(ring.pool.len(), 3);
     }
 }

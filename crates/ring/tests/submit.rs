@@ -2,7 +2,7 @@
 //! own signal, with its bytes behind a `View` until the next wait.
 
 use std::io::Write;
-use std::os::fd::AsFd;
+use std::os::fd::{AsFd, AsRawFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
@@ -71,6 +71,17 @@ fn app() -> App {
         .system(on_rang)
         .system(on_io_event);
     app
+}
+
+/// The flags `/proc/self/fdinfo` shows for `fd`, `O_CLOEXEC` included.
+/// Octal, as `fdinfo` prints it.
+fn fd_flags(fd: std::os::fd::RawFd) -> u32 {
+    let info = std::fs::read_to_string(format!("/proc/self/fdinfo/{fd}")).unwrap();
+    let line = info
+        .lines()
+        .find_map(|l| l.strip_prefix("flags:"))
+        .expect("fdinfo has a flags line");
+    u32::from_str_radix(line.trim(), 8).expect("the flags are octal")
 }
 
 /// Turn until `done` holds, at most ten turns.
@@ -155,7 +166,7 @@ fn a_typed_send_gives_back_no_fds() {
     app.resource_mut::<Ring>().submit::<Rang>(Op::Send {
         fd: a.as_fd(),
         bytes: b"x".to_vec(),
-        fds: vec![std::os::fd::OwnedFd::from(writer)],
+        fds: vec![OwnedFd::from(writer)],
     });
     Ring::turn(&mut app);
     assert_eq!(app.resource::<Sent>().0, vec![(1, 0)]);
@@ -336,4 +347,52 @@ fn completion_debug_shows_result_and_fd_count() {
     let s = app.resource::<Printed>().0.clone();
     assert!(s.contains(&format!("{}", -libc::ETIME)), "{s}");
     assert!(s.contains("fds: 0"), "{s}");
+}
+
+#[test]
+fn received_fds_are_taken_once() {
+    /// The fd counts `Got`'s owner saw on its two takes, and the flags of
+    /// the fd it took first.
+    #[derive(Default, Resource)]
+    struct Taken(Vec<(usize, usize, u32)>);
+    fn take_twice(app: &mut App, g: &Got) {
+        let first = g.0.take_fds();
+        let second = g.0.take_fds();
+        let flags = first.first().map_or(0, |fd| fd_flags(fd.as_raw_fd()));
+        app.init_resource::<Taken>();
+        app.resource_mut::<Taken>()
+            .0
+            .push((first.len(), second.len(), flags));
+    }
+    let (a, b) = UnixStream::pair().unwrap();
+    let (_reader, writer) = std::io::pipe().unwrap();
+    let mut app = app();
+    app.system(take_twice);
+    {
+        let mut ring = app.resource_mut::<Ring>();
+        ring.submit::<Rang>(Op::Send {
+            fd: a.as_fd(),
+            bytes: b"x".to_vec(),
+            fds: vec![OwnedFd::from(writer)],
+        });
+        ring.submit::<Got>(Op::Recv {
+            fd: b.as_fd(),
+            len: 16,
+            max_fds: 2,
+        });
+    }
+    turn_until(&mut app, |app| {
+        !app.resource::<Seen>().0.is_empty() && !app.resource::<RangSeen>().0.is_empty()
+    });
+    let taken = &app.resource::<Taken>().0;
+    assert_eq!(taken.len(), 1);
+    let (first, second, flags) = taken[0];
+    assert_eq!((first, second), (1, 0));
+    // `MSG_CMSG_CLOEXEC`: a received fd must not survive an exec.
+    const O_CLOEXEC: u32 = 0o2000000;
+    assert_eq!(
+        flags & O_CLOEXEC,
+        O_CLOEXEC,
+        "a received fd is close-on-exec"
+    );
 }

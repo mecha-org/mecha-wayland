@@ -731,7 +731,9 @@ impl Ring {
                 completion: Completion {
                     result,
                     view,
-                    fds: Cell::new(fds),
+                    // A send's fds are the sender's own: they drop here,
+                    // as the send completes.
+                    fds: Cell::new(if receives { fds } else { Vec::new() }),
                     token,
                 },
                 io_event: false,

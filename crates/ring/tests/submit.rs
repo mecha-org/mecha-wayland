@@ -122,6 +122,46 @@ fn recv_takes_no_more_than_len() {
 }
 
 #[test]
+fn a_failed_recv_has_a_negative_result_and_no_bytes() {
+    // A pipe is no socket: the receive fails with `-ENOTSOCK`.
+    let (reader, mut writer) = std::io::pipe().unwrap();
+    writer.write_all(b"unread").unwrap();
+    let mut app = app();
+    app.resource_mut::<Ring>().submit::<Got>(Op::Recv {
+        fd: reader.as_fd(),
+        len: 64,
+        max_fds: 0,
+    });
+    Ring::turn(&mut app);
+    assert_eq!(
+        app.resource::<Seen>().0,
+        vec![(-libc::ENOTSOCK, Vec::new())]
+    );
+}
+
+#[test]
+fn a_typed_send_gives_back_no_fds() {
+    #[derive(Default, Resource)]
+    struct Sent(Vec<(i32, usize)>);
+    fn on_sent(app: &mut App, r: &Rang) {
+        let fds = r.0.take_fds().len();
+        app.init_resource::<Sent>();
+        app.resource_mut::<Sent>().0.push((r.0.result(), fds));
+    }
+    let (a, _b) = UnixStream::pair().unwrap();
+    let (_reader, writer) = std::io::pipe().unwrap();
+    let mut app = app();
+    app.system(on_sent);
+    app.resource_mut::<Ring>().submit::<Rang>(Op::Send {
+        fd: a.as_fd(),
+        bytes: b"x".to_vec(),
+        fds: vec![std::os::fd::OwnedFd::from(writer)],
+    });
+    Ring::turn(&mut app);
+    assert_eq!(app.resource::<Sent>().0, vec![(1, 0)]);
+}
+
+#[test]
 fn read_delivers_bytes_to_its_owner() {
     let (reader, mut writer) = std::io::pipe().unwrap();
     writer.write_all(b"piped").unwrap();

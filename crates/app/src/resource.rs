@@ -13,16 +13,11 @@ use std::ptr::NonNull;
 use crate::Revision;
 use crate::revision::next;
 
-/// App-wide data outside the tree: one value per type for the whole app,
-/// where a [`Component`](crate::Component) is one value per node. A
-/// marker; the runtime never calls into a resource. No `Default` bound:
+/// App-wide data: one value per type for the whole app. A marker; the runtime never calls into a resource. No `Default` bound:
 /// a resource is inserted by value through
 /// [`App::insert_resource`](crate::App::insert_resource), and
 /// [`App::init_resource`](crate::App::init_resource) adds the bound at
 /// its own call site.
-///
-/// A type may be a `Component` and a `Resource` at once; the two are
-/// separate values with separate change tracking.
 ///
 /// Derive it: `#[derive(Resource)]` is the only supported way to implement
 /// it.
@@ -322,8 +317,7 @@ impl Entry {
 
 /// Shared access to a resource: derefs to `R` and carries the
 /// [`Revision`] of its last write. Every read path hands one out:
-/// [`App::resource`](crate::App::resource), a query's `Res`, and the
-/// `resource` of a handler's or build's context.
+/// [`App::resource`](crate::App::resource) and a query's `Res`.
 ///
 /// It is the revision the resource had when it was read: nothing can
 /// write the resource while the handle borrows the app.

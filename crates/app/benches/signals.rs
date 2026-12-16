@@ -1,4 +1,4 @@
-//! What a signal, a system run and an event cost, per operation.
+//! What a signal and a system run cost, per operation.
 use std::hint::black_box;
 use std::time::{Duration, Instant};
 
@@ -15,28 +15,12 @@ struct Ping(u64);
 struct Unheard;
 #[derive(Signal)]
 struct Four(u64);
-struct Click(u64);
-impl Event for Click {}
 
 fn sys(_: &mut App, p: &Ping) {
     black_box(p.0);
 }
 fn sys4(_: &mut App, p: &Four) {
     black_box(p.0);
-}
-
-struct Btn;
-impl Build for Btn {
-    type Widget = Btn;
-}
-impl Widget for Btn {
-    type Builder = Btn;
-    fn build(b: Btn, me: Handle<Self>, s: &mut Spawner<'_, Self>) -> Self {
-        s.on::<Click>(me, |_: &mut Context<'_, Btn>, e: &Click| {
-            black_box(e.0);
-        });
-        b
-    }
 }
 
 fn per(b: &mut criterion::Bencher, mut f: impl FnMut()) {
@@ -60,7 +44,6 @@ fn bench(c: &mut Criterion) {
         .system(sys4)
         .system(sys4)
         .system(sys4);
-    let btn = app.spawn(app.root(), Btn);
     app.flush();
     g.bench_function("floor/direct_fn_call", |b| {
         per(b, || {
@@ -131,14 +114,6 @@ fn bench(c: &mut Criterion) {
         per(b, || {
             for i in 0..N {
                 app.signal(Four(i as u64));
-                app.flush();
-            }
-        })
-    });
-    g.bench_function("event/one_handler_emit_flush_each", |b| {
-        per(b, || {
-            for i in 0..N {
-                app.emit(Click(i as u64), btn);
                 app.flush();
             }
         })

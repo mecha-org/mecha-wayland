@@ -423,6 +423,8 @@ pub struct Ring {
     /// Ops in flight that nobody owns any more, the abandoned ones and the
     /// cancels sent for them: finished here as they complete, unsignalled.
     abandoned: HashSet<u64>,
+    /// Scratch for [`Ring::completions`]: empty between calls.
+    cqes: Vec<(u64, i32)>,
     stopped: Option<Stop>,
 }
 
@@ -443,6 +445,7 @@ impl Ring {
             taken: Vec::new(),
             pool: Vec::new(),
             abandoned: HashSet::new(),
+            cqes: Vec::new(),
             stopped: None,
         }
     }
@@ -523,13 +526,13 @@ impl Ring {
     /// `Token<IoEvent>`): the cancel completes as an [`IoEvent`] under it,
     /// and the caller finishes both. A [`Ring::submit`]ted target's
     /// cancel completes silently: its owner hears only the target.
-    pub fn cancel<S: 'static>(&mut self, target: Token<S>) -> Token {
-        let cancel = self.push_op(-1, InFlight::cancel(target.raw), deliver_io_event, true);
-        if !is_io_event::<S>() {
     ///
     /// A completion already in the batch a turn is delivering (cancelled
     /// by a system of that turn) arrives as it is, with its real result:
     /// an owner that re-arms compares with [`Completion::is`].
+    pub fn cancel<S: 'static>(&mut self, target: Token<S>) -> Token {
+        let cancel = self.push_op(-1, InFlight::cancel(target.raw), deliver_io_event, true);
+        if !is_io_event::<S>() {
             self.abandoned.insert(cancel);
         }
         Token::new(cancel)
@@ -818,12 +821,14 @@ impl Ring {
     // The deprecated old API's own plumbing: goes with it.
     fn completions(&mut self) {
         // Collected first: storing needs `self` while the queue borrows it.
-        let cqes: Vec<(u64, i32)> = self
-            .uring
-            .completion()
-            .map(|cqe| (cqe.user_data(), cqe.result()))
-            .collect();
-        for (token, result) in cqes {
+        // Into a scratch list kept on the ring, so a turn allocates nothing.
+        let mut cqes = std::mem::take(&mut self.cqes);
+        cqes.extend(
+            self.uring
+                .completion()
+                .map(|cqe| (cqe.user_data(), cqe.result())),
+        );
+        for (token, result) in cqes.drain(..) {
             if self.abandoned.remove(&token) {
                 // The result marks the op completed, so dropping it closes
                 // the fds a receive got.
@@ -876,6 +881,7 @@ impl Ring {
                 io_event: false,
             });
         }
+        self.cqes = cqes;
     }
 }
 

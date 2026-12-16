@@ -278,6 +278,8 @@ fn two_owners_each_hear_only_their_own() {
 }
 
 #[test]
+#[allow(deprecated)]
+// TODO(ring-submit): migrate to Ring::submit
 fn old_and_typed_ops_share_a_turn() {
     let (a, mut b) = UnixStream::pair().unwrap();
     let (c, _d) = UnixStream::pair().unwrap();
@@ -301,6 +303,8 @@ fn old_and_typed_ops_share_a_turn() {
 }
 
 #[test]
+#[allow(deprecated)]
+// TODO(ring-submit): migrate to Ring::submit
 fn a_typed_completion_found_by_wait_is_delivered_by_the_next_turn() {
     let (a, mut b) = UnixStream::pair().unwrap();
     b.write_all(b"later").unwrap();
@@ -398,6 +402,8 @@ fn received_fds_are_taken_once() {
 }
 
 #[test]
+#[allow(deprecated)]
+// TODO(ring-submit): migrate to Ring::submit
 fn cancel_completes_the_target_to_its_owner_only() {
     let (a, _b) = UnixStream::pair().unwrap();
     let mut app = app();
@@ -420,6 +426,8 @@ fn cancel_completes_the_target_to_its_owner_only() {
 }
 
 #[test]
+#[allow(deprecated)]
+// TODO(ring-submit): migrate to Ring::submit
 fn an_abandoned_typed_op_raises_nothing() {
     let mut app = app();
     let token = app.resource_mut::<Ring>().submit::<Rang>(Op::Timeout {
@@ -436,6 +444,8 @@ fn an_abandoned_typed_op_raises_nothing() {
 }
 
 #[test]
+#[allow(deprecated)]
+// TODO(ring-submit): migrate to Ring::submit
 fn abandoning_a_completed_undelivered_typed_op_raises_nothing() {
     let (a, b) = UnixStream::pair().unwrap();
     let (mut reader, writer) = std::io::pipe().unwrap();

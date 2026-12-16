@@ -5,6 +5,8 @@ use std::time::Duration;
 
 use mecha_wayland::prelude::Ring;
 
+#[allow(deprecated)]
+// TODO(ring-submit): migrate to Ring::submit
 fn main() {
     let mut ring = Ring::new(8);
 

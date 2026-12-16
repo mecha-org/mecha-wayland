@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use io_uring::{opcode, squeue, types};
 
+#[allow(deprecated)] // The deprecated old API's own plumbing: goes with it.
 use crate::{Clock, Completed, Op};
 
 pub(crate) enum Kind {
@@ -259,6 +260,7 @@ impl InFlight {
 
     /// After the completion: a receive or read is truncated to the bytes received
     /// and a receive's fds decoded; a send gives its buffers back untouched.
+    #[allow(deprecated)] // The deprecated old API's own plumbing: goes with it.
     pub(crate) fn complete(mut self: Box<Self>) -> Completed {
         if let Kind::Recv | Kind::Read = self.kind {
             let n = self.result.unwrap_or(0).max(0) as usize;

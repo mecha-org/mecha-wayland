@@ -3,25 +3,35 @@
 //!
 //! # Model
 //!
-//! - [`Ring`] is a resource over one io_uring. A module submits a typed
-//!   op, [`Ring::recvmsg`], [`Ring::sendmsg`], [`Ring::read`],
-//!   [`Ring::timeout`] or [`Ring::poll`], and gets a [`Token`].
-//!   The ring owns the op's buffers until [`Ring::finish`] gives them
-//!   back as a [`Completed`]; the submitter keeps the fd open until then.
-//! - Or a module [`Ring::submit`]s an [`Op`] and names the signal its
-//!   completion is delivered as: `submit::<S>` raises one `S` from the
-//!   [`Completion`], to `S`'s systems alone. A receive's bytes are behind
-//!   the completion's [`View`] ([`Ring::view`]) until the ring's next
-//!   wait; its fds are the completion's to take.
-//! - Every completion of the old API's ops is one [`IoEvent`] signal. The module that owns
-//!   the token finishes it; every other module ignores it. An op its owner
-//!   no longer wants (a timeout made moot) is [`Ring::abandon`]ed: the
-//!   ring finishes it, and its owner forgets the token.
+//! - [`Ring`] is a resource over one io_uring. A module [`Ring::submit`]s
+//!   an [`Op`] and names the signal its completion is delivered as:
+//!   `submit::<S>` returns a [`Token<S>`] and, in a later [`Ring::turn`],
+//!   raises one `S` built from the op's [`Completion`].
+//! - Each completion goes only to the type that submitted it: `S`'s
+//!   systems see it, nobody else's. Rust privacy is the gate. A private
+//!   `S` means no other module can listen; make `S` pub to share it.
+//! - A receive's or read's bytes are a [`View`], read through
+//!   [`Ring::view`] until the runner waits again. A stale view reads
+//!   empty, never another op's bytes: copy what must outlive the turn.
+//!   The fds a receive got are the completion's: [`Completion::take_fds`]
+//!   takes them, once; those nobody takes close when the signal drops. A
+//!   send's own fds close when the send completes.
+//! - An owner with several ops in flight under one signal type tells
+//!   them apart with [`Completion::is`], a plain identity check on the
+//!   token.
+//! - [`Ring::abandon`] gives an op up: its completion is not delivered.
+//!   [`Ring::cancel`] asks the kernel to stop one the owner must see out:
+//!   the owner gets its completion, usually `-ECANCELED` (a target
+//!   already completed but not yet delivered keeps its real result). The
+//!   token `cancel` returns means something only for an old-API target. A
+//!   completion already in the batch the current turn is delivering can
+//!   still arrive after either: compare with `is`.
 //! - [`Ring::turn`] is one pass: [`BeforeWait`] (the last chance to
 //!   submit), then block for at least one completion, or, while work is
 //!   left ([`App::has_pending_work`]), take only the completions already
-//!   in; one `IoEvent` each, flush. The runner [`RingModule`] sets is
-//!   tick, turn, repeat, until a [`Stop`] signal.
+//!   in; deliver each, in completion order, as its owner's signal; flush.
+//!   The runner [`RingModule`] sets is tick, turn, repeat, until a
+//!   [`Stop`] signal.
 //! - `BeforeWait` submits and raises nothing. The work left is asked once
 //!   its systems are done, so nothing may run after them: a module with
 //!   something to raise keeps it, reports it as work left, and raises it
@@ -30,29 +40,45 @@
 //!   read is always armed, so an app with `WaylandModule` never waits on
 //!   nothing.
 //!
+//! The broadcast path is deprecated: [`Ring::recvmsg`], [`Ring::sendmsg`],
+//! [`Ring::read`], [`Ring::poll`], [`Ring::timeout`] and
+//! [`Ring::timeout_boottime`] raise every completion as an [`IoEvent`]
+//! that every module sees, and the owner takes its buffers back with
+//! [`Ring::finish`]. It still works; migrate with `submit::<S>`.
+//!
 //! This is the one crate in the workspace that allows unsafe code, in
 //! `op.rs` alone: the `msghdr`s the kernel reads and the submission push.
 //!
 //! # Quick start
 //!
 //! ```
+//! use std::io::Write;
 //! use std::os::fd::AsFd;
 //! use std::os::unix::net::UnixStream;
 //! use app::prelude::*;
 //! use ring::prelude::*;
 //!
-//! #[derive(Default, Resource)]
-//! struct Seen(Vec<IoEvent>);
-//! fn note(app: &mut App, e: &IoEvent) { app.resource_mut::<Seen>().0.push(*e); }
+//! // Private: only this module hears its receives.
+//! #[derive(Signal)]
+//! struct Got(Completion);
+//! impl From<Completion> for Got {
+//!     fn from(c: Completion) -> Self { Got(c) }
+//! }
 //!
-//! let (a, _b) = UnixStream::pair().unwrap();
+//! #[derive(Default, Resource)]
+//! struct Seen(Vec<u8>);
+//! fn on_got(app: &mut App, g: &Got) {
+//!     let bytes = app.resource::<Ring>().view(g.0.view()).to_vec();
+//!     app.resource_mut::<Seen>().0 = bytes;
+//! }
+//!
+//! let (a, mut b) = UnixStream::pair().unwrap();
+//! b.write_all(b"hi").unwrap();
 //! let mut app = App::new();
-//! app.add_module(RingModule::default()).init_resource::<Seen>().system(note);
-//! let token = app.resource_mut::<Ring>().sendmsg(a.as_fd(), b"hi".to_vec(), vec![]);
+//! app.add_module(RingModule::default()).init_resource::<Seen>().system(on_got);
+//! app.resource_mut::<Ring>().submit::<Got>(Op::Recv { fd: a.as_fd(), len: 64, max_fds: 0 });
 //! Ring::turn(&mut app);
-//! assert_eq!(app.resource::<Seen>().0[0].token, token);
-//! let done = app.resource_mut::<Ring>().finish(token).unwrap();
-//! assert_eq!(done.buf, b"hi");
+//! assert_eq!(app.resource::<Seen>().0, b"hi");
 //! ```
 
 use std::any::TypeId;
@@ -74,6 +100,8 @@ mod op;
 use op::InFlight;
 
 pub mod prelude {
+    #[allow(deprecated)]
+    // The deprecated old API's own plumbing: goes with it.
     pub use crate::{
         BeforeWait, Clock, Completed, Completion, IoEvent, Op, Ring, RingModule, Stop, Token, View,
     };
@@ -82,6 +110,8 @@ pub mod prelude {
 /// The name of one submitted op, whose completion is delivered as an
 /// `S`. Never reused within a run. The ops of [`Ring::recvmsg`] and its
 /// kin are tokens whose completion is an [`IoEvent`].
+#[allow(deprecated)]
+// The deprecated old API's own plumbing: goes with it.
 pub struct Token<S = IoEvent> {
     raw: u64,
     _s: PhantomData<fn() -> S>,
@@ -220,8 +250,9 @@ impl Completion {
     }
 
     /// Whether this completion answers `token`: for an owner with several
-    /// ops under one signal type, and for one that re-armed or abandoned
-    /// an op whose completion was already on its way.
+    /// ops under one signal type, and for one that re-armed, cancelled or
+    /// abandoned an op whose completion was already on its way. A plain
+    /// identity check on the raw token.
     pub fn is<S>(&self, token: Token<S>) -> bool {
         self.token == token.raw
     }
@@ -254,6 +285,8 @@ impl fmt::Debug for Completion {
 
 /// Whether `Token<S>` is an old-API token: [`IoEvent`] is no
 /// `From<Completion>`, so no [`Ring::submit`]ted op is delivered as one.
+#[allow(deprecated)]
+// The deprecated old API's own plumbing: goes with it.
 fn is_io_event<S: 'static>() -> bool {
     TypeId::of::<S>() == TypeId::of::<IoEvent>()
 }
@@ -265,6 +298,8 @@ fn deliver_as<S: Signal + From<Completion>>(app: &mut App, c: Completion) {
     app.signal(S::from(c));
 }
 
+#[allow(deprecated)]
+// The deprecated old API's own plumbing: goes with it.
 fn deliver_io_event(app: &mut App, c: Completion) {
     app.signal(IoEvent {
         token: Token::new(c.token),
@@ -291,9 +326,12 @@ struct Ready {
     io_event: bool,
 }
 
-/// One completion. `result` is the raw io_uring result: bytes moved,
-/// readiness flags for a poll, or a negative errno.
+/// One completion of a deprecated old-API op, broadcast to every module.
+/// `result` is the raw io_uring result: bytes moved, readiness flags for
+/// a poll, or a negative errno. Use [`Ring::submit`] and a signal of your
+/// own instead.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Signal)]
+#[deprecated(note = "use Ring::submit::<S>; see the ring crate docs")]
 pub struct IoEvent {
     pub token: Token,
     pub result: i32,
@@ -323,17 +361,21 @@ impl From<Stop> for ExitCode {
     }
 }
 
-/// What an op gives back when it is finished.
+/// What a deprecated old-API op gives back when it is [`Ring::finish`]ed.
 #[derive(Debug)]
+#[deprecated(note = "use Ring::submit::<S>; see the ring crate docs")]
 pub struct Completed {
     pub buf: Vec<u8>,
     pub fds: Vec<OwnedFd>,
 }
 
-/// The io_uring and every op in flight. Ops hold their buffers until
-/// [`Ring::finish`]; the submitter keeps the fd open until then. An op on
-/// an fd goes to the kernel as it is made, which takes its own hold on
-/// the file.
+/// The io_uring, every op in flight, and the bytes of the completions
+/// delivered since the last wait. An op on an fd goes to the kernel as
+/// it is made, which takes its own hold on the file; the submitter keeps
+/// the fd open until the op's completion is delivered. A
+/// [`Ring::submit`]ted op leaves the ring as it completes: its bytes stay
+/// behind a [`View`] until the next wait. A deprecated old-API op holds
+/// its buffers until [`Ring::finish`].
 ///
 /// Dropping the ring cancels every op still in flight and drains its
 /// completions before the ring, and the boxed ops the kernel may still be
@@ -384,12 +426,14 @@ impl Ring {
     /// Receive into `buf`'s whole capacity (give it `Vec::with_capacity`),
     /// with room for `max_fds` passed fds. On finish, `buf` holds the
     /// bytes received and `fds` the fds that came with them.
+    #[deprecated(note = "use Ring::submit::<S>; see the ring crate docs")]
     pub fn recvmsg(&mut self, fd: BorrowedFd<'_>, buf: Vec<u8>, max_fds: usize) -> Token {
         let len = buf.capacity();
         Token::new(self.submit_with(Op::Recv { fd, len, max_fds }, buf, deliver_io_event, true))
     }
 
     /// Read into `buf`'s capacity from a non-socket fd, such as inotify.
+    #[deprecated(note = "use Ring::submit::<S>; see the ring crate docs")]
     pub fn read(&mut self, fd: BorrowedFd<'_>, buf: Vec<u8>) -> Token {
         let len = buf.capacity();
         Token::new(self.submit_with(Op::Read { fd, len }, buf, deliver_io_event, true))
@@ -397,6 +441,7 @@ impl Ring {
 
     /// Send `buf` with `fds` attached. On finish, both come back so the
     /// caller can reuse the buffer and drop the fds.
+    #[deprecated(note = "use Ring::submit::<S>; see the ring crate docs")]
     pub fn sendmsg(&mut self, fd: BorrowedFd<'_>, buf: Vec<u8>, fds: Vec<OwnedFd>) -> Token {
         let op = Op::Send {
             fd,
@@ -409,6 +454,7 @@ impl Ring {
     /// A completion after `after`, with result `-ETIME`. Finish it like
     /// any other op; its `Completed` is empty. Dropping the ring cancels
     /// it.
+    #[deprecated(note = "use Ring::submit::<S>; see the ring crate docs")]
     pub fn timeout(&mut self, after: Duration) -> Token {
         let op = Op::Timeout {
             after,
@@ -422,6 +468,7 @@ impl Ring {
     /// stands still in suspend. For a wait that is about wall time passing,
     /// such as a lockout: due while asleep, it completes as the system
     /// wakes.
+    #[deprecated(note = "use Ring::submit::<S>; see the ring crate docs")]
     pub fn timeout_boottime(&mut self, after: Duration) -> Token {
         let op = Op::Timeout {
             after,
@@ -437,12 +484,14 @@ impl Ring {
     ///
     /// No bytes are read or written. Keep `fd` open until the operation is
     /// finished; submit another poll to watch for readiness again.
+    #[deprecated(note = "use Ring::submit::<S>; see the ring crate docs")]
     pub fn poll(&mut self, fd: BorrowedFd<'_>, events: u32) -> Token {
         Token::new(self.submit_with(Op::Poll { fd, events }, Vec::new(), deliver_io_event, true))
     }
 
-    /// Ask the kernel to cancel `target`. The target completes as any op
-    /// does, usually with `-ECANCELED`. For an owner that must see the
+    /// Ask the kernel to cancel `target`. The target completes to its
+    /// owner as any op does, usually with `-ECANCELED`; one already
+    /// completed but not yet delivered keeps its real result. For an owner that must see the
     /// target out (it holds what the op uses), not one that just stops
     /// caring: that is [`Ring::abandon`].
     ///
@@ -575,6 +624,9 @@ impl Ring {
 
     /// Take the op's buffers after its `IoEvent`. `None` if the token is
     /// not an op of this ring or was finished already.
+    #[deprecated(note = "use Ring::submit::<S>; see the ring crate docs")]
+    #[allow(deprecated)]
+    // The deprecated old API's own plumbing: goes with it.
     pub fn finish(&mut self, token: Token) -> Option<Completed> {
         let entry = self.ops.get(&token.raw)?;
         if !entry.finishable {
@@ -601,11 +653,17 @@ impl Ring {
     /// retried. A [`Ring::submit`]ted op's completion is no [`IoEvent`]:
     /// it waits for the next [`Ring::turn`] to be delivered.
     ///
+    /// Called from a system in the middle of a turn, it may recycle the
+    /// views of completions that turn has not delivered yet: they then
+    /// read empty.
+    ///
     /// # Panics
     ///
     /// If the kernel refuses `submit_and_wait` with anything other than
     /// `EINTR`: the ring is then in a state no caller can recover from,
     /// and a wait that returned no completion would spin the runner.
+    #[allow(deprecated)]
+    // The deprecated old API's own plumbing: goes with it.
     pub fn wait(&mut self) -> Vec<IoEvent> {
         self.wait_in();
         self.io_events()
@@ -616,10 +674,16 @@ impl Ring {
     /// [`Ring::wait`], a [`Ring::submit`]ted op's completion waits for the
     /// next turn.
     ///
+    /// Called from a system in the middle of a turn, it may recycle the
+    /// views of completions that turn has not delivered yet: they then
+    /// read empty.
+    ///
     /// # Panics
     ///
     /// If the kernel refuses `submit` with anything other than `EINTR`,
     /// as [`Ring::wait`] does.
+    #[allow(deprecated)]
+    // The deprecated old API's own plumbing: goes with it.
     pub fn ready(&mut self) -> Vec<IoEvent> {
         self.ready_in();
         self.io_events()
@@ -627,6 +691,8 @@ impl Ring {
 
     /// The old API's completions out of `ready`, as `IoEvent`s; the rest
     /// stay.
+    #[allow(deprecated)]
+    // The deprecated old API's own plumbing: goes with it.
     fn io_events(&mut self) -> Vec<IoEvent> {
         let mut out = Vec::new();
         self.ready.retain(|r| {
@@ -715,6 +781,8 @@ impl Ring {
     /// for [`Ring::finish`] and its completion is an empty shell; any
     /// other op leaves `ops` now, its bytes into the slab and its fds into
     /// the completion.
+    #[allow(deprecated)]
+    // The deprecated old API's own plumbing: goes with it.
     fn completions(&mut self) {
         // Collected first: storing needs `self` while the queue borrows it.
         let cqes: Vec<(u64, i32)> = self

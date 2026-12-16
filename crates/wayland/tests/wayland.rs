@@ -90,6 +90,8 @@ fn events_decode_in_order_and_across_a_split_read() {
 }
 
 #[test]
+#[allow(deprecated)]
+// TODO(ring-submit): migrate to Ring::submit
 fn an_event_with_an_fd_pops_the_received_fd() {
     let mut f = fake();
     let seat_global = f
@@ -126,6 +128,8 @@ fn an_event_with_an_fd_pops_the_received_fd() {
 }
 
 #[test]
+#[allow(deprecated)]
+// TODO(ring-submit): migrate to Ring::submit
 fn a_request_with_an_fd_sends_it_as_ancillary_data() {
     let mut f = fake();
     let shm = *f.app.resource::<WlShm>();
@@ -279,6 +283,8 @@ fn marked_pipe(mark: u8) -> (std::io::PipeReader, std::io::PipeWriter) {
 }
 
 #[test]
+#[allow(deprecated)]
+// TODO(ring-submit): migrate to Ring::submit
 fn an_event_whose_body_does_not_decode_still_consumes_its_own_fd() {
     let mut f = fake();
     f.app.system(log_keymap_fd);
@@ -324,6 +330,8 @@ fn an_event_whose_body_does_not_decode_still_consumes_its_own_fd() {
 }
 
 #[test]
+#[allow(deprecated)]
+// TODO(ring-submit): migrate to Ring::submit
 fn a_flush_sends_no_more_than_twenty_eight_fds_and_keeps_the_rest() {
     let mut f = fake();
     let shm = *f.app.resource::<WlShm>();

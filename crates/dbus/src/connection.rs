@@ -9,6 +9,8 @@ use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 use std::time::Instant;
 
+#[allow(deprecated)]
+// TODO(ring-submit): migrate to Ring::submit
 use ring::{Completed, IoEvent, Ring, Token};
 
 use crate::bus::BusId;
@@ -111,6 +113,8 @@ impl Connection {
         }
     }
 
+    #[allow(deprecated)]
+    // TODO(ring-submit): migrate to Ring::submit
     pub(crate) fn arm_read(&mut self, ring: &mut Ring, buf: Vec<u8>) {
         self.reading = Some(ring.recvmsg(self.stream.as_fd(), buf, MAX_FDS));
     }
@@ -156,6 +160,8 @@ impl Connection {
 
     /// Send what is queued in one `sendmsg`, if none is in flight, cut
     /// at a message boundary so no send carries more than [`MAX_FDS`].
+    #[allow(deprecated)]
+    // TODO(ring-submit): migrate to Ring::submit
     pub(crate) fn flush(&mut self, ring: &mut Ring) {
         if self.dead || self.sending.is_some() || self.outbox.is_empty() {
             return;
@@ -574,6 +580,8 @@ impl Connection {
 
     /// Arm a ring timeout for the earliest pending deadline unless one
     /// armed already fires by then.
+    #[allow(deprecated)]
+    // TODO(ring-submit): migrate to Ring::submit
     fn arm_timer(&mut self, ring: &mut Ring) {
         while let Some(Reverse((_, s))) = self.deadlines.peek() {
             if matches!(self.pending.get(s), Some(Pending::User)) {
@@ -614,6 +622,8 @@ impl Connection {
         outs
     }
 
+    #[allow(deprecated)]
+    // TODO(ring-submit): migrate to Ring::submit
     pub(crate) fn on_io(&mut self, e: &IoEvent, done: Completed, ring: &mut Ring) -> Vec<Out> {
         if let Some(i) = self.timers.iter().position(|&(t, _)| t == e.token) {
             self.timers.swap_remove(i);
@@ -1062,6 +1072,8 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)]
+    // TODO(ring-submit): migrate to Ring::submit
     fn a_partial_send_keeps_the_unsent_tail_first() {
         let (mut c, _peer) = conn();
         let mut ring = Ring::new(4);
@@ -1086,6 +1098,8 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)]
+    // TODO(ring-submit): migrate to Ring::submit
     fn a_read_completing_after_death_is_ignored() {
         let (mut c, _peer) = conn();
         let mut ring = Ring::new(4);
@@ -1152,6 +1166,8 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)]
+    // TODO(ring-submit): migrate to Ring::submit
     fn a_send_completing_after_death_queues_no_tail() {
         let (mut c, _peer) = conn();
         let mut ring = Ring::new(4);

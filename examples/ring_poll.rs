@@ -9,6 +9,8 @@ use mecha_wayland::prelude::Ring;
 
 const MESSAGE: &[u8] = b"hello from Ring";
 
+#[allow(deprecated)]
+// TODO(ring-submit): migrate to Ring::submit
 fn main() -> std::io::Result<()> {
     let (mut reader, mut writer) = UnixStream::pair()?;
     reader.set_nonblocking(true)?; // gives us instant errors

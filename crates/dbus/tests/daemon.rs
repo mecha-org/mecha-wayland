@@ -112,6 +112,8 @@ fn serve(app: &mut App, e: &MethodCallReceived) {
 
 /// Turn until `done`, at most five seconds. A watchdog timeout makes
 /// sure a turn wakes up even if nothing arrives.
+#[allow(deprecated)]
+// TODO(ring-submit): migrate to Ring::submit
 fn wait_for(app: &mut App, done: impl Fn(&Log) -> bool) {
     let deadline = Instant::now() + Duration::from_secs(5);
     app.resource_mut::<Ring>().timeout(Duration::from_secs(5));

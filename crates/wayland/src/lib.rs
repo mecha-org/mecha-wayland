@@ -295,6 +295,8 @@ impl Wayland {
 
     /// Arm the one receive. `buf` should have 64 KiB of capacity; it is
     /// the buffer the last read gave back.
+    #[allow(deprecated)]
+    // TODO(ring-submit): migrate to Ring::submit
     pub fn arm_read(&mut self, ring: &mut Ring, buf: Vec<u8>) {
         debug_assert!(self.reading.is_none(), "wayland: a read is already armed");
         self.reading = Some(ring.recvmsg(self.fd.as_fd(), buf, MAX_FDS_OUT));
@@ -304,6 +306,8 @@ impl Wayland {
     /// [`MAX_FDS_OUT`] fds go in one `sendmsg`: the send is cut at the
     /// message boundary before the one carrying the next fd, and the rest
     /// waits for the next `BeforeWait`.
+    #[allow(deprecated)]
+    // TODO(ring-submit): migrate to Ring::submit
     pub fn flush(&mut self, ring: &mut Ring) {
         if self.out.is_empty() || self.sending.is_some() {
             return;
@@ -344,6 +348,8 @@ enum Io {
     Send,
 }
 
+#[allow(deprecated)]
+// TODO(ring-submit): migrate to Ring::submit
 pub(crate) fn on_io(app: &mut App, e: &IoEvent) {
     let io = {
         let wl = app.resource::<Wayland>();

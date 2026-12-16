@@ -139,6 +139,8 @@ impl FakeBus {
     }
 
     /// Send a message carrying fds now, through the fake's own ring.
+    #[allow(deprecated)]
+    // TODO(ring-submit): migrate to Ring::submit
     pub fn send_with_fds(&mut self, msg: Message) -> u32 {
         self.flush_outbox();
         let serial = self.next_serial;
@@ -301,6 +303,8 @@ impl FakeBus {
         }
     }
 
+    #[allow(deprecated)]
+    // TODO(ring-submit): migrate to Ring::submit
     fn read_peer(&mut self) {
         // io_uring parks a read with nothing to read instead of
         // completing it with -EAGAIN, so the read stays armed across

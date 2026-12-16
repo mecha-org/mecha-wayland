@@ -170,6 +170,8 @@ impl Config {
     }
 
     /// Keep a read armed on inotify.
+    #[allow(deprecated)]
+    // TODO(ring-submit): migrate to Ring::submit
     fn arm(&mut self, ring: &mut Ring) {
         if self.reading.is_none()
             && let Some(fd) = &self.inotify
@@ -180,6 +182,8 @@ impl Config {
     }
 
     /// Handle a completion. Returns whether it was our read.
+    #[allow(deprecated)]
+    // TODO(ring-submit): migrate to Ring::submit
     fn complete(&mut self, ring: &mut Ring, e: &IoEvent) -> bool {
         if self.reading != Some(e.token) {
             return false;
@@ -252,6 +256,8 @@ fn on_before_wait(app: &mut App, _: &BeforeWait) {
     config.arm(&mut ring);
 }
 
+#[allow(deprecated)]
+// TODO(ring-submit): migrate to Ring::submit
 fn on_io(app: &mut App, e: &IoEvent) {
     let read = {
         let (mut config, mut ring) = app.query::<(ResMut<Config>, ResMut<Ring>)>();

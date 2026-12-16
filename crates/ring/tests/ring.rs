@@ -7,12 +7,16 @@ use std::time::{Duration, Instant};
 
 use app::prelude::*;
 use ring::prelude::*;
+#[allow(deprecated)]
+// TODO(ring-submit): migrate to Ring::submit
 use ring::{Completed, Ring};
 
 /// Wait until every token completed, at most ten waits and at most five
 /// seconds. `Ring` is not `Send`, so the waits cannot be moved to a
 /// watched thread; the deadline bounds a wait that keeps returning the
 /// wrong completions, which is what a regression here looks like.
+#[allow(deprecated)]
+// TODO(ring-submit): migrate to Ring::submit
 fn wait_for(ring: &mut Ring, tokens: &[ring::Token]) {
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut seen = Vec::new();
@@ -44,6 +48,8 @@ fn fd_flags(fd: std::os::fd::RawFd) -> u32 {
 }
 
 #[test]
+#[allow(deprecated)]
+// TODO(ring-submit): migrate to Ring::submit
 fn sendmsg_and_recvmsg_move_bytes_and_fds() {
     let (a, b) = UnixStream::pair().unwrap();
     let (mut reader, writer) = std::io::pipe().unwrap();
@@ -72,6 +78,8 @@ fn sendmsg_and_recvmsg_move_bytes_and_fds() {
 }
 
 #[test]
+#[allow(deprecated)]
+// TODO(ring-submit): migrate to Ring::submit
 fn a_received_fd_comes_back_close_on_exec() {
     let (a, b) = UnixStream::pair().unwrap();
     let (_reader, writer) = std::io::pipe().unwrap();
@@ -94,6 +102,8 @@ fn a_received_fd_comes_back_close_on_exec() {
 }
 
 #[test]
+#[allow(deprecated)]
+// TODO(ring-submit): migrate to Ring::submit
 fn recvmsg_with_no_fd_room_gets_the_bytes_only() {
     let (a, b) = UnixStream::pair().unwrap();
     let (_reader, writer) = std::io::pipe().unwrap();
@@ -107,6 +117,8 @@ fn recvmsg_with_no_fd_room_gets_the_bytes_only() {
 }
 
 #[test]
+#[allow(deprecated)]
+// TODO(ring-submit): migrate to Ring::submit
 fn finish_is_once_and_only_for_own_tokens() {
     let (a, _b) = UnixStream::pair().unwrap();
     let mut ring = Ring::new(8);
@@ -118,6 +130,8 @@ fn finish_is_once_and_only_for_own_tokens() {
 }
 
 #[test]
+#[allow(deprecated)]
+// TODO(ring-submit): migrate to Ring::submit
 fn an_abandoned_timeout_never_completes_to_its_owner() {
     let mut ring = Ring::new(8);
     let abandoned = ring.timeout(Duration::from_secs(10));
@@ -134,6 +148,8 @@ fn an_abandoned_timeout_never_completes_to_its_owner() {
 }
 
 #[test]
+#[allow(deprecated)]
+// TODO(ring-submit): migrate to Ring::submit
 fn a_boottime_timeout_completes_like_a_monotonic_one() {
     let mut ring = Ring::new(8);
     let start = std::time::Instant::now();
@@ -149,6 +165,8 @@ fn a_boottime_timeout_completes_like_a_monotonic_one() {
 }
 
 #[test]
+#[allow(deprecated)]
+// TODO(ring-submit): migrate to Ring::submit
 fn abandoning_a_completed_op_finishes_it() {
     let (a, _b) = UnixStream::pair().unwrap();
     let mut ring = Ring::new(8);
@@ -162,6 +180,8 @@ fn abandoning_a_completed_op_finishes_it() {
 }
 
 #[test]
+#[allow(deprecated)]
+// TODO(ring-submit): migrate to Ring::submit
 fn dropping_a_ring_with_a_pending_recv_returns_instead_of_hanging() {
     // `Ring` holds raw pointers (it is not `Send`), so the ring itself is
     // built and dropped inside the watched thread; only the completion
@@ -183,6 +203,8 @@ fn dropping_a_ring_with_a_pending_recv_returns_instead_of_hanging() {
 }
 
 #[test]
+#[allow(deprecated)]
+// TODO(ring-submit): migrate to Ring::submit
 fn dropping_a_ring_before_finishing_a_completed_recv_closes_both_copies_of_the_fd() {
     let (a, b) = UnixStream::pair().unwrap();
     let (mut reader, writer) = std::io::pipe().unwrap();
@@ -203,13 +225,19 @@ fn dropping_a_ring_before_finishing_a_completed_recv_closes_both_copies_of_the_f
 }
 
 #[derive(Default, Resource)]
+#[allow(deprecated)]
+// TODO(ring-submit): migrate to Ring::submit
 struct Log(Vec<IoEvent>);
 
+#[allow(deprecated)]
+// TODO(ring-submit): migrate to Ring::submit
 fn log(app: &mut App, e: &IoEvent) {
     app.resource_mut::<Log>().0.push(*e);
 }
 
 #[test]
+#[allow(deprecated)]
+// TODO(ring-submit): migrate to Ring::submit
 fn turn_signals_before_wait_then_one_io_event_per_completion() {
     let (a, _b) = UnixStream::pair().unwrap();
     let mut app = App::new();
@@ -227,6 +255,8 @@ fn turn_signals_before_wait_then_one_io_event_per_completion() {
 }
 
 #[test]
+#[allow(deprecated)]
+// TODO(ring-submit): migrate to Ring::submit
 fn one_turn_delivers_every_completion_it_finds() {
     let (a, _b) = UnixStream::pair().unwrap();
     let mut app = App::new();
@@ -278,6 +308,8 @@ fn a_turn_with_work_left_does_not_block() {
 }
 
 #[test]
+#[allow(deprecated)]
+// TODO(ring-submit): migrate to Ring::submit
 fn a_turn_with_work_left_still_delivers_ready_io() {
     // Work left never starves I/O: what is ready comes in on the turns
     // that don't block.
@@ -299,6 +331,8 @@ fn fail_on_first_wait(app: &mut App, _: &BeforeWait) {
 }
 
 #[test]
+#[allow(deprecated)]
+// TODO(ring-submit): migrate to Ring::submit
 fn stop_ends_the_runner_after_the_turn_with_its_exit_code() {
     let (a, _b) = UnixStream::pair().unwrap();
     let mut app = App::new();
@@ -342,6 +376,8 @@ fn stop_raised_by_a_tick_ends_the_runner_without_waiting() {
 }
 
 #[test]
+#[allow(deprecated)]
+// TODO(ring-submit): migrate to Ring::submit
 fn a_timeout_completes_with_etime_after_its_duration() {
     let mut ring = Ring::new(8);
     let start = Instant::now();
@@ -356,6 +392,8 @@ fn a_timeout_completes_with_etime_after_its_duration() {
 }
 
 #[test]
+#[allow(deprecated)]
+// TODO(ring-submit): migrate to Ring::submit
 fn a_shorter_timeout_submitted_later_completes_first() {
     let mut ring = Ring::new(8);
     let long = ring.timeout(Duration::from_millis(300));
@@ -366,6 +404,8 @@ fn a_shorter_timeout_submitted_later_completes_first() {
 }
 
 #[test]
+#[allow(deprecated)]
+// TODO(ring-submit): migrate to Ring::submit
 fn dropping_the_ring_does_not_wait_out_a_pending_timeout() {
     let mut ring = Ring::new(8);
     ring.timeout(Duration::from_secs(30));
@@ -382,6 +422,8 @@ fn non_blocking_pipe() -> (std::io::PipeReader, std::io::PipeWriter) {
 }
 
 #[test]
+#[allow(deprecated)]
+// TODO(ring-submit): migrate to Ring::submit
 fn a_read_on_a_non_blocking_fd_waits_for_data() {
     let (r, mut w) = non_blocking_pipe();
     let mut ring = Ring::new(8);
@@ -397,6 +439,8 @@ fn a_read_on_a_non_blocking_fd_waits_for_data() {
 }
 
 #[test]
+#[allow(deprecated)]
+// TODO(ring-submit): migrate to Ring::submit
 fn a_read_takes_at_most_the_capacity_and_leaves_the_rest() {
     let (r, mut w) = non_blocking_pipe();
     w.write_all(b"abcdef").unwrap();

@@ -408,6 +408,8 @@ fn on_before_wait(app: &mut App, _: &BeforeWait) {
     dbus.before_wait(&mut ring);
 }
 
+#[allow(deprecated)]
+// TODO(ring-submit): migrate to Ring::submit
 fn on_io(app: &mut App, e: &IoEvent) {
     let Some(id) = app.resource::<DBus>().conn_for(e.token) else {
         return;

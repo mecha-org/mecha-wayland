@@ -218,6 +218,13 @@ impl Completion {
     pub fn take_fds(&self) -> Vec<OwnedFd> {
         self.fds.take()
     }
+
+    /// Whether this completion answers `token`: for an owner with several
+    /// ops under one signal type, and for one that re-armed or abandoned
+    /// an op whose completion was already on its way.
+    pub fn is<S>(&self, token: Token<S>) -> bool {
+        self.token == token.raw
+    }
 }
 
 impl Completion {
@@ -457,10 +464,12 @@ impl Ring {
     /// dropped once the kernel is done with them. One completed already is
     /// finished now: an [`IoEvent`] for it still on its way finds no owner.
     /// A [`Ring::submit`]ted op completed and not yet delivered is never
-    /// delivered: its signal is not raised, its fds close. One whose
-    /// signal is raised already (abandoned by a system of the turn that
-    /// delivered it) still reaches its owner. A token finished or unknown
-    /// does nothing.
+    /// delivered: its signal is not raised, its fds close. A completion
+    /// already in the batch a turn is delivering (abandoned by a system of
+    /// that turn) can still arrive after `abandon`: an owner that re-arms
+    /// or abandons compares with [`Completion::is`], as an old-API owner
+    /// compares an [`IoEvent`]'s token. A token finished or unknown does
+    /// nothing.
     pub fn abandon<S: 'static>(&mut self, token: Token<S>) {
         match self.ops.get(&token.raw).map(|e| e.op.result.is_some()) {
             None if !is_io_event::<S>() => {

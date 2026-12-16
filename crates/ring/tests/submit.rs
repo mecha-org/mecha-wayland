@@ -512,3 +512,64 @@ fn dropping_a_ring_with_typed_ops_in_flight_returns() {
         .recv_timeout(Duration::from_secs(5))
         .expect("dropping the app hung with typed ops in flight");
 }
+
+/// Two ops of one owner under one signal type, told apart by token.
+#[derive(Default, Resource)]
+struct Pair {
+    first: Option<Token<Tick2>>,
+    second: Option<Token<Tick2>>,
+    heard: Vec<&'static str>,
+}
+
+#[derive(Signal)]
+struct Tick2(Completion);
+
+impl From<Completion> for Tick2 {
+    fn from(c: Completion) -> Self {
+        Tick2(c)
+    }
+}
+
+fn on_tick2(app: &mut App, t: &Tick2) {
+    let mut pair = app.resource_mut::<Pair>();
+    let which = if pair.first.is_some_and(|f| t.0.is(f)) {
+        "first"
+    } else if pair.second.is_some_and(|s| t.0.is(s)) {
+        "second"
+    } else {
+        "neither"
+    };
+    pair.heard.push(which);
+}
+
+#[test]
+fn a_completion_says_which_token_it_answers() {
+    let (a, mut b) = UnixStream::pair().unwrap();
+    let (c, mut d) = UnixStream::pair().unwrap();
+    let mut app = app();
+    app.init_resource::<Pair>().system(on_tick2);
+    let (first, second) = {
+        let mut ring = app.resource_mut::<Ring>();
+        let first = ring.submit::<Tick2>(Op::Recv {
+            fd: a.as_fd(),
+            len: 64,
+            max_fds: 0,
+        });
+        let second = ring.submit::<Tick2>(Op::Recv {
+            fd: c.as_fd(),
+            len: 64,
+            max_fds: 0,
+        });
+        (first, second)
+    };
+    {
+        let mut pair = app.resource_mut::<Pair>();
+        pair.first = Some(first);
+        pair.second = Some(second);
+    }
+    d.write_all(b"2").unwrap();
+    turn_until(&mut app, |app| app.resource::<Pair>().heard.len() == 1);
+    b.write_all(b"1").unwrap();
+    turn_until(&mut app, |app| app.resource::<Pair>().heard.len() == 2);
+    assert_eq!(app.resource::<Pair>().heard, vec!["second", "first"]);
+}

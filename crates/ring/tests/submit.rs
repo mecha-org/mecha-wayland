@@ -396,3 +396,119 @@ fn received_fds_are_taken_once() {
         "a received fd is close-on-exec"
     );
 }
+
+#[test]
+fn cancel_completes_the_target_to_its_owner_only() {
+    let (a, _b) = UnixStream::pair().unwrap();
+    let mut app = app();
+    let token = app.resource_mut::<Ring>().submit::<Got>(Op::Recv {
+        fd: a.as_fd(),
+        len: 64,
+        max_fds: 0,
+    });
+    app.resource_mut::<Ring>().cancel(token);
+    turn_until(&mut app, |app| !app.resource::<Seen>().0.is_empty());
+    // The cancel's own completion may come a turn later: give it one.
+    app.resource_mut::<Ring>().timeout(Duration::from_millis(1));
+    Ring::turn(&mut app);
+    assert_eq!(
+        app.resource::<Seen>().0,
+        vec![(-libc::ECANCELED, Vec::new())]
+    );
+    // The timeout's IoEvent alone: none for the cancel.
+    assert_eq!(app.resource::<IoEvents>().0, 1);
+}
+
+#[test]
+fn an_abandoned_typed_op_raises_nothing() {
+    let mut app = app();
+    let token = app.resource_mut::<Ring>().submit::<Rang>(Op::Timeout {
+        after: Duration::from_millis(1),
+        clock: Clock::Monotonic,
+    });
+    app.resource_mut::<Ring>().abandon(token);
+    for _ in 0..2 {
+        // Something to wake each turn.
+        app.resource_mut::<Ring>().timeout(Duration::from_millis(5));
+        Ring::turn(&mut app);
+    }
+    assert!(app.resource::<RangSeen>().0.is_empty());
+}
+
+#[test]
+fn abandoning_a_completed_undelivered_typed_op_raises_nothing() {
+    let (a, b) = UnixStream::pair().unwrap();
+    let (mut reader, writer) = std::io::pipe().unwrap();
+    let mut app = app();
+    let (got, rang) = {
+        let mut ring = app.resource_mut::<Ring>();
+        let got = ring.submit::<Got>(Op::Recv {
+            fd: a.as_fd(),
+            len: 64,
+            max_fds: 4,
+        });
+        let rang = ring.submit::<Rang>(Op::Timeout {
+            after: Duration::from_millis(1),
+            clock: Clock::Monotonic,
+        });
+        (got, rang)
+    };
+    // The recv gets bytes and an fd; both completions sit undelivered.
+    let sent =
+        app.resource_mut::<Ring>()
+            .sendmsg(b.as_fd(), b"x".to_vec(), vec![OwnedFd::from(writer)]);
+    std::thread::sleep(Duration::from_millis(20));
+    let events = app.resource_mut::<Ring>().wait();
+    assert!(events.iter().all(|e| e.token == sent));
+    app.resource_mut::<Ring>().finish(sent);
+    {
+        let mut ring = app.resource_mut::<Ring>();
+        ring.abandon(got);
+        ring.abandon(rang);
+    }
+    for _ in 0..2 {
+        // Something to wake each turn.
+        app.resource_mut::<Ring>().timeout(Duration::from_millis(1));
+        Ring::turn(&mut app);
+    }
+    assert!(app.resource::<Seen>().0.is_empty());
+    assert!(app.resource::<RangSeen>().0.is_empty());
+    // The received fd was dropped with the completion: the pipe reads
+    // end-of-file, where an open write end would leave it waiting.
+    let (eof, read) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut rest = Vec::new();
+        let _ = std::io::Read::read_to_end(&mut reader, &mut rest);
+        let _ = eof.send(());
+    });
+    read.recv_timeout(Duration::from_secs(5))
+        .expect("the abandoned completion's fd is still open");
+}
+
+#[test]
+fn dropping_a_ring_with_typed_ops_in_flight_returns() {
+    // The app is not `Send`: it is built and dropped inside the watched
+    // thread.
+    let (done, waited) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let (_a, b) = UnixStream::pair().unwrap();
+        let mut app = app();
+        {
+            let mut ring = app.resource_mut::<Ring>();
+            ring.submit::<Got>(Op::Recv {
+                fd: b.as_fd(),
+                len: 64,
+                max_fds: 4,
+            });
+            ring.submit::<Rang>(Op::Timeout {
+                after: Duration::from_secs(60),
+                clock: Clock::Boot,
+            });
+        }
+        drop(app);
+        let _ = done.send(());
+    });
+    waited
+        .recv_timeout(Duration::from_secs(5))
+        .expect("dropping the app hung with typed ops in flight");
+}

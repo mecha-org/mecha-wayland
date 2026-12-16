@@ -55,6 +55,7 @@
 //! assert_eq!(done.buf, b"hi");
 //! ```
 
+use std::any::TypeId;
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -244,6 +245,12 @@ impl fmt::Debug for Completion {
     }
 }
 
+/// Whether `Token<S>` is an old-API token: [`IoEvent`] is no
+/// `From<Completion>`, so no [`Ring::submit`]ted op is delivered as one.
+fn is_io_event<S: 'static>() -> bool {
+    TypeId::of::<S>() == TypeId::of::<IoEvent>()
+}
+
 /// What a completion is handed to: raise it as its owner's signal.
 type Deliver = fn(&mut App, Completion);
 
@@ -427,13 +434,21 @@ impl Ring {
         Token::new(self.submit_with(Op::Poll { fd, events }, Vec::new(), deliver_io_event, true))
     }
 
-    /// Ask the kernel to cancel `target`. Both complete as any op does:
-    /// the target, usually with `-ECANCELED`, and the cancel itself, under
-    /// the token returned; the caller finishes both. For an owner that
-    /// must see the target out (it holds what the op uses), not one that
-    /// just stops caring: that is [`Ring::abandon`].
-    pub fn cancel(&mut self, target: Token) -> Token {
-        Token::new(self.push_op(-1, InFlight::cancel(target.raw), deliver_io_event, true))
+    /// Ask the kernel to cancel `target`. The target completes as any op
+    /// does, usually with `-ECANCELED`. For an owner that must see the
+    /// target out (it holds what the op uses), not one that just stops
+    /// caring: that is [`Ring::abandon`].
+    ///
+    /// The token returned means something only for an old-API target (a
+    /// `Token<IoEvent>`): the cancel completes as an [`IoEvent`] under it,
+    /// and the caller finishes both. A [`Ring::submit`]ted target's
+    /// cancel completes silently: its owner hears only the target.
+    pub fn cancel<S: 'static>(&mut self, target: Token<S>) -> Token {
+        let cancel = self.push_op(-1, InFlight::cancel(target.raw), deliver_io_event, true);
+        if !is_io_event::<S>() {
+            self.abandoned.insert(cancel);
+        }
+        Token::new(cancel)
     }
 
     /// Give `token`'s op up: the ring finishes it, and its owner forgets
@@ -441,9 +456,18 @@ impl Ring {
     /// completion nor the cancel's is signalled; its buffers and fds are
     /// dropped once the kernel is done with them. One completed already is
     /// finished now: an [`IoEvent`] for it still on its way finds no owner.
-    /// A token finished or unknown does nothing.
-    pub fn abandon(&mut self, token: Token) {
+    /// A [`Ring::submit`]ted op completed and not yet delivered is never
+    /// delivered: its signal is not raised, its fds close. One whose
+    /// signal is raised already (abandoned by a system of the turn that
+    /// delivered it) still reaches its owner. A token finished or unknown
+    /// does nothing.
+    pub fn abandon<S: 'static>(&mut self, token: Token<S>) {
         match self.ops.get(&token.raw).map(|e| e.op.result.is_some()) {
+            None if !is_io_event::<S>() => {
+                // Completed, and maybe still on its way in `ready`.
+                self.ready
+                    .retain(|r| r.io_event || r.completion.token != token.raw);
+            }
             None => {}
             Some(true) => {
                 self.ops.remove(&token.raw);

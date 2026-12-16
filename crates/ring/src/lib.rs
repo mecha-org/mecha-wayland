@@ -515,9 +515,9 @@ impl Ring {
 
     /// Ask the kernel to cancel `target`. The target completes to its
     /// owner as any op does, usually with `-ECANCELED`; one already
-    /// completed but not yet delivered keeps its real result. For an owner that must see the
-    /// target out (it holds what the op uses), not one that just stops
-    /// caring: that is [`Ring::abandon`].
+    /// completed but not yet delivered keeps its real result. For an
+    /// owner that must see the target out (it holds what the op uses),
+    /// not one that just stops caring: that is [`Ring::abandon`].
     ///
     /// The token returned means something only for an old-API target (a
     /// `Token<IoEvent>`): the cancel completes as an [`IoEvent`] under it,
@@ -526,6 +526,10 @@ impl Ring {
     pub fn cancel<S: 'static>(&mut self, target: Token<S>) -> Token {
         let cancel = self.push_op(-1, InFlight::cancel(target.raw), deliver_io_event, true);
         if !is_io_event::<S>() {
+    ///
+    /// A completion already in the batch a turn is delivering (cancelled
+    /// by a system of that turn) arrives as it is, with its real result:
+    /// an owner that re-arms compares with [`Completion::is`].
             self.abandoned.insert(cancel);
         }
         Token::new(cancel)

@@ -4,34 +4,32 @@
 name = "mecha-wayland"
 version = "0.1.0"
 edition = "2024"
+# The UI crates are out of the workspace while the tree is out of `app`;
+# only the examples and tests that need none of them are built.
+autoexamples = false
+autotests = false
 
 [dependencies]
-animation.workspace = true
 app.workspace = true
 config.workspace = true
 dbus.workspace = true
 logind.workspace = true
-atlas = { workspace = true, features = ["svg"] }
 geometry.workspace = true
-gles.workspace = true
-interactivity.workspace = true
-layout.workspace = true
-paint.workspace = true
-presentation.workspace = true
-render.workspace = true
 ring.workspace = true
-scroll.workspace = true
-timer.workspace = true
 wayland.workspace = true
-widgets.workspace = true
-window.workspace = true
-theme.workspace = true
-text-input.workspace = true
 toplevels.workspace = true
-mechanix-widgets.workspace = true
 
 [dev-dependencies]
 libc.workspace = true
+
+[[example]]
+name = "ring_cancel"
+
+[[example]]
+name = "ring_poll"
+
+[[test]]
+name = "derive_facade"
 
 [workspace]
 members = [
@@ -39,26 +37,30 @@ members = [
     "crates/app-derive",
     "crates/config",
     "crates/dbus",
+    "crates/geometry",
+    "crates/ring",
+    "crates/wayland",
+    "crates/toplevels",
+    "crates/logind",
+]
+# Out while the UI tree is out of `app`: each uses the tree (nodes,
+# widgets, components, events) or depends on a crate that does.
+exclude = [
     "crates/animation",
     "crates/atlas",
-    "crates/geometry",
     "crates/gles",
     "crates/interactivity",
     "crates/layout",
+    "crates/mechanix-widgets",
     "crates/paint",
     "crates/presentation",
     "crates/render",
-    "crates/ring",
     "crates/scroll",
+    "crates/text-input",
+    "crates/theme",
     "crates/timer",
-    "crates/wayland",
     "crates/widgets",
     "crates/window",
-    "crates/theme",
-    "crates/text-input",
-    "crates/toplevels",
-    "crates/mechanix-widgets",
-    "crates/logind",
 ]
 resolver = "3"
 

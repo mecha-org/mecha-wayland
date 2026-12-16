@@ -792,7 +792,11 @@ impl Ring {
             .collect();
         for (token, result) in cqes {
             if self.abandoned.remove(&token) {
-                self.ops.remove(&token);
+                // The result marks the op completed, so dropping it closes
+                // the fds a receive got.
+                if let Some(mut e) = self.ops.remove(&token) {
+                    e.op.result = Some(result);
+                }
                 continue;
             }
             let Some(entry) = self.ops.get_mut(&token) else {

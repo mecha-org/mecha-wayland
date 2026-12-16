@@ -448,8 +448,17 @@ fn an_abandoned_typed_op_raises_nothing() {
 // TODO(ring-submit): migrate to Ring::submit
 fn abandoning_a_completed_undelivered_typed_op_raises_nothing() {
     let (a, b) = UnixStream::pair().unwrap();
-    let (mut reader, writer) = std::io::pipe().unwrap();
+    let (reader, writer) = std::io::pipe().unwrap();
     let mut app = app();
+    // The bytes and the fd are queued on `a` before the recv is
+    // submitted, so it completes as it goes in.
+    let sent =
+        app.resource_mut::<Ring>()
+            .sendmsg(b.as_fd(), b"x".to_vec(), vec![OwnedFd::from(writer)]);
+    let events = app.resource_mut::<Ring>().wait();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].token, sent);
+    app.resource_mut::<Ring>().finish(sent);
     let (got, rang) = {
         let mut ring = app.resource_mut::<Ring>();
         let got = ring.submit::<Got>(Op::Recv {
@@ -457,20 +466,15 @@ fn abandoning_a_completed_undelivered_typed_op_raises_nothing() {
             len: 64,
             max_fds: 4,
         });
-        let rang = ring.submit::<Rang>(Op::Timeout {
-            after: Duration::from_millis(1),
-            clock: Clock::Monotonic,
+        // `b` is writable now: the poll completes as it goes in, too.
+        let rang = ring.submit::<Rang>(Op::Poll {
+            fd: b.as_fd(),
+            events: libc::POLLOUT as u32,
         });
+        // Both completions in, and sitting undelivered.
+        assert!(ring.ready().is_empty());
         (got, rang)
     };
-    // The recv gets bytes and an fd; both completions sit undelivered.
-    let sent =
-        app.resource_mut::<Ring>()
-            .sendmsg(b.as_fd(), b"x".to_vec(), vec![OwnedFd::from(writer)]);
-    std::thread::sleep(Duration::from_millis(20));
-    let events = app.resource_mut::<Ring>().wait();
-    assert!(events.iter().all(|e| e.token == sent));
-    app.resource_mut::<Ring>().finish(sent);
     {
         let mut ring = app.resource_mut::<Ring>();
         ring.abandon(got);
@@ -483,16 +487,54 @@ fn abandoning_a_completed_undelivered_typed_op_raises_nothing() {
     }
     assert!(app.resource::<Seen>().0.is_empty());
     assert!(app.resource::<RangSeen>().0.is_empty());
-    // The received fd was dropped with the completion: the pipe reads
-    // end-of-file, where an open write end would leave it waiting.
+    // The received fd was dropped with the completion.
+    assert_reads_eof(reader, "the abandoned completion's fd is still open");
+}
+
+/// `reader` reads end-of-file, where an open write end would leave it
+/// waiting: watched from a thread, so a failure fails rather than hangs.
+fn assert_reads_eof(mut reader: std::io::PipeReader, open: &str) {
     let (eof, read) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let mut rest = Vec::new();
         let _ = std::io::Read::read_to_end(&mut reader, &mut rest);
         let _ = eof.send(());
     });
-    read.recv_timeout(Duration::from_secs(5))
-        .expect("the abandoned completion's fd is still open");
+    read.recv_timeout(Duration::from_secs(5)).expect(open);
+}
+
+#[test]
+#[allow(deprecated)]
+// TODO(ring-submit): migrate to Ring::submit
+fn an_abandoned_recv_closes_the_fds_it_received() {
+    let (a, b) = UnixStream::pair().unwrap();
+    let (reader, writer) = std::io::pipe().unwrap();
+    let mut app = app();
+    // The fd is queued on `a` before the recv goes in, so the recv has it
+    // by the time it is abandoned: its completion meets the abandon.
+    let sent =
+        app.resource_mut::<Ring>()
+            .sendmsg(b.as_fd(), b"x".to_vec(), vec![OwnedFd::from(writer)]);
+    let events = app.resource_mut::<Ring>().wait();
+    assert_eq!(events.len(), 1);
+    app.resource_mut::<Ring>().finish(sent);
+    {
+        let mut ring = app.resource_mut::<Ring>();
+        let got = ring.submit::<Got>(Op::Recv {
+            fd: a.as_fd(),
+            len: 64,
+            max_fds: 4,
+        });
+        ring.abandon(got);
+    }
+    for _ in 0..3 {
+        // Something to wake each turn.
+        app.resource_mut::<Ring>().timeout(Duration::from_millis(1));
+        Ring::turn(&mut app);
+    }
+    assert!(app.resource::<Seen>().0.is_empty());
+    assert_reads_eof(reader, "the abandoned recv's fd is still open");
+    drop((a, b));
 }
 
 #[test]

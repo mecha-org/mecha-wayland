@@ -23,19 +23,18 @@ use crate::{
 
 /// `output` went on or off, as the compositor reported: its first report
 /// too.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Signal)]
 pub struct OutputPowerChanged {
     pub output: WlOutput,
     pub on: bool,
 }
-impl Signal for OutputPowerChanged {}
 
 /// The outputs' power controls, and what the compositor last reported.
+#[derive(Resource)]
 pub struct OutputPower {
     manager: Option<ZwlrOutputPowerManagerV1>,
     controls: Vec<Control>,
 }
-impl Resource for OutputPower {}
 
 impl OutputPower {
     /// The compositor offers output power management.

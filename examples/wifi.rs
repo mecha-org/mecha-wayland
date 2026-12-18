@@ -28,6 +28,7 @@ enum WifiState {
 }
 
 /// What the UI shows. Written only by `WifiModule`'s systems.
+#[derive(Resource)]
 struct Wifi {
     state: WifiState,
     /// `WirelessEnabled`, last seen.
@@ -43,7 +44,6 @@ struct Wifi {
     props: MatchId,
     owner: MatchId,
 }
-impl Resource for Wifi {}
 
 impl Wifi {
     fn settle(&mut self) {
@@ -58,8 +58,8 @@ impl Wifi {
 }
 
 /// Ask NetworkManager to flip Wi-Fi.
+#[derive(Signal)]
 struct ToggleWifi;
-impl Signal for ToggleWifi {}
 
 /// The panel's cue to redraw from `Wifi`.
 struct WifiChanged;
@@ -211,6 +211,10 @@ fn on_toggle(app: &mut App, _: &ToggleWifi) {
     w.error = None;
 }
 
+// TODO(revisions): turns any Wifi write into WifiChanged for the panels -> owner signals:
+// make Wifi's fields private behind setters that send WifiChanged (to the WifiPanels) on a
+// real change; delete on_wifi_changed and its registration.
+#[allow(deprecated)]
 fn on_wifi_changed(app: &mut App, _: &OnChanged<Wifi>) {
     let panels: Vec<NodeId> = app.widgets::<WifiPanel>().map(|(id, _)| id).collect();
     app.emit(WifiChanged, panels);

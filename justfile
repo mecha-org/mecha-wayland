@@ -25,3 +25,8 @@ check: fmt-check clippy test
 setup:
     ln -sf ../../scripts/pre-commit.sh .git/hooks/pre-commit
     @echo "pre-commit hook installed"
+
+# Run the resource bench on the Comet. Needs SYSROOT (aarch64 sysroot);
+# COMET picks the host.
+bench-comet *FILTER:
+    scripts/bench-comet.sh {{FILTER}}

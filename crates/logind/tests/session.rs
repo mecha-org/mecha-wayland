@@ -12,9 +12,8 @@ const MANAGER: &str = "org.freedesktop.login1.Manager";
 const SESSION: &str = "org.freedesktop.login1.Session";
 const PATH: &str = "/org/freedesktop/login1/session/_31";
 
-#[derive(Default)]
+#[derive(Default, Resource)]
 struct Log(Vec<String>);
-impl Resource for Log {}
 
 fn log(f: &mut FakeBus) -> Vec<String> {
     std::mem::take(&mut f.app.resource_mut::<Log>().0)

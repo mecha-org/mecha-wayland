@@ -8,14 +8,12 @@ use app::prelude::*;
 /// A monotonic clock sampled on [`PostTick`] and on each window's [`window::Frame`].
 /// Reads remain constant until the next sample. `delta` spans consecutive
 /// samples, not consecutive frames of any particular window.
-#[derive(Debug)]
+#[derive(Debug, Resource)]
 pub struct Time {
     started: Instant,
     last_update: Instant,
     delta: Duration,
 }
-
-impl Resource for Time {}
 
 impl Time {
     /// The most recent sample. Use this and an animation's start time to
@@ -89,6 +87,10 @@ mod tests {
     }
 
     #[test]
+    // TODO(revisions): tests Time sampling on PostTick -> frame pipeline on revisions: keep only
+    // the `window::Frame` half once PostTick sampling is dropped; delete the rest in remove
+    // OnChanged/PostTick.
+    #[allow(deprecated)]
     fn both_tick_and_frame_sample_the_clock() {
         let mut app = App::new();
         app.init_resource::<Time>()

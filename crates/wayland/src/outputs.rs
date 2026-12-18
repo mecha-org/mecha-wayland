@@ -19,10 +19,10 @@ struct Entry {
 }
 
 /// The outputs, in the order they were bound.
+#[derive(Resource)]
 pub struct Outputs {
     entries: Vec<Entry>,
 }
-impl Resource for Outputs {}
 
 impl Outputs {
     /// Every output announced with [`OutputAdded`] and not yet removed.
@@ -35,14 +35,12 @@ impl Outputs {
 }
 
 /// An output is ready: bound, and its first state settled.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Signal)]
 pub struct OutputAdded(pub WlOutput);
-impl Signal for OutputAdded {}
 
 /// An announced output's global went away. The object is released.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Signal)]
 pub struct OutputRemoved(pub WlOutput);
-impl Signal for OutputRemoved {}
 
 /// Inserts [`Outputs`] and binds every `wl_output` already advertised.
 /// Installs after [`WaylandModule`](crate::WaylandModule).

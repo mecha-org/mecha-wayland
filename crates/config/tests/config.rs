@@ -166,7 +166,7 @@ impl Handle for Shared {
 /// A key and the value it holds.
 type Held = (String, Option<Value>);
 
-#[derive(Default)]
+#[derive(Default, Resource)]
 struct Log {
     opened: Vec<Result<Settings, String>>,
     changed: Vec<(String, Option<Value>)>,
@@ -174,7 +174,6 @@ struct Log {
     failed: Vec<(String, Vec<Held>)>,
     detached: Vec<Detach>,
 }
-impl Resource for Log {}
 
 fn on_config<T: Handle>(app: &mut App, ConfigEvent(event): &ConfigEvent<T>) {
     let mut log = app.resource_mut::<Log>();

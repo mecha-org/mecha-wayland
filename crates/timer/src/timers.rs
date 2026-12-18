@@ -46,14 +46,13 @@ struct Entry {
 /// Every timer, by id, and every ring token the timers still have in
 /// flight. Reach it through the `Spawner` and `Context` extension traits;
 /// read it with [`Timers::is_running`] and [`Timers::in_flight`].
-#[derive(Default)]
+#[derive(Default, Resource)]
 pub struct Timers {
     next: u64,
     timers: HashMap<TimerId, Entry>,
     /// Current and stale tokens alike, until their completion arrives.
     tokens: HashMap<Token, TimerId>,
 }
-impl Resource for Timers {}
 
 impl Timers {
     /// Ring ops the timers have in flight, stale ones included, plus

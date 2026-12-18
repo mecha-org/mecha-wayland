@@ -16,12 +16,10 @@ use crate::scrollable::{Axis, Scrollable, State, offset, set_offset};
 /// The instant a glide is timed by. `None` reads `animation::Time`; a
 /// test sets it to step the glide deterministically.
 #[doc(hidden)]
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Resource)]
 pub struct ScrollClock {
     pub now: Option<Instant>,
 }
-
-impl Resource for ScrollClock {}
 
 /// Inserts [`Tuning`] unless one is present, and [`ScrollClock`], and
 /// attaches the systems. Installs after `InteractivityModule` and

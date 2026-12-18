@@ -12,9 +12,8 @@ const OP_COMMIT: u16 = 3;
 const OP_TOKEN_DESTROY: u16 = 4;
 const EV_DONE: u16 = 0;
 
-#[derive(Default)]
+#[derive(Default, Resource)]
 struct Tokens(Vec<ActivationToken>);
-impl Resource for Tokens {}
 
 fn fake_with(globals: &[(&str, u32)]) -> Fake {
     let mut f = Fake::new(globals, |m| m.bind::<WlSeat>());

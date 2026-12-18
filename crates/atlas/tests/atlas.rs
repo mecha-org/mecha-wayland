@@ -1,5 +1,9 @@
 //! The atlas as a caller and a backend see it, end to end.
 
+// TODO(revisions): the `upload` test system waits for OnChanged<Atlas> -> owner signals: Atlas
+// sends AtlasChanged from its writers; rewrite the resource test to listen to that.
+#![allow(deprecated)]
+
 use atlas::prelude::*;
 use atlas::{CELL, CELLS, PAGE};
 use geometry::Rect;

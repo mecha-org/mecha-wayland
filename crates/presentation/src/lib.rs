@@ -343,6 +343,7 @@ struct Pending {
 
 /// Presentation's own state: one entry per window it put on screen, and
 /// the owner of every object it created.
+#[derive(Resource)]
 pub struct Surfaces {
     entries: HashMap<NodeId, Entry>,
     /// What was asked for windows whose entry does not exist yet.
@@ -360,7 +361,6 @@ pub struct Surfaces {
     dmabuf: ZwpLinuxDmabufV1,
     formats: Formats,
 }
-impl Resource for Surfaces {}
 
 /// What the compositor said it imports, in the order advertised. The
 /// dmabuf global is bound at version 3 at most (`wayland::bind_version`),
@@ -1407,9 +1407,13 @@ fn on_frame_requested(app: &mut App, r: &FrameRequested) {
 /// `PostTick`, ahead of the `RequestFrame` that render's own `OnChanged`
 /// handlers raise, so a page always has its texture before a command
 /// samples it.
+// TODO(revisions): waits for `OnChanged<Atlas>` at PostTick to upload before a frame samples ->
+// frame pipeline on revisions: drop this system; `on_frame` uploads first when
+// `resource_revision::<Atlas>().changed_since(last_upload)` (seen kept in `Surfaces`).
+#[allow(deprecated)]
 fn on_atlas_changed(app: &mut App, _: &OnChanged<Atlas>) {
     let (mut surfaces, atlas) = app.query::<(ResMut<Surfaces>, Res<Atlas>)>();
-    surfaces.device.upload(atlas);
+    surfaces.device.upload(&atlas);
 }
 
 /// The atlas rasterizes at the largest scale any live window reports
@@ -1544,7 +1548,7 @@ fn on_frame(app: &mut App, f: &Frame) {
         entry.wanting = true;
         return;
     }
-    s.device.upload(atlas);
+    s.device.upload(&atlas);
     if let Some((sh, j)) = shifted {
         s.device.shift(
             &slots.slots[j].target,
@@ -1612,6 +1616,10 @@ fn on_callback(app: &mut App, e: &WlCallbackEvent) {
 /// Ask frames for the windows `set_hidden` showed while they were still
 /// configured (allocating or resizing their slots now if deferred while
 /// hidden), and after a rebuild queue [`Drained`] behind paint's drain.
+// TODO(revisions): `PostTick` as end-of-tick point for `to_kick` and the rescale drain ->
+// frame pipeline on revisions: the runner calls this at its quiet point before `RequestFrame`;
+// whether `Drained` still needs paint's drain ordering (animation on stamps), decide there.
+#[allow(deprecated)]
 fn on_post_tick(app: &mut App, _: &PostTick) {
     let (windows, drain) = {
         let (mut surfaces, mut wl) = app.query::<(ResMut<Surfaces>, ResMut<Wayland>)>();

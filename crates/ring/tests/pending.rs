@@ -1,6 +1,11 @@
 //! Work a pass leaves behind runs before the runner blocks, not at the
 //! next unrelated wake.
 
+// TODO(revisions): tests that a write after its drain (PostTick system -> OnChanged<Late>) is
+// heard before the runner blocks -> rewrite in step frame pipeline on revisions as "a revision
+// bumped after the runner's check is seen before it blocks", or delete if that goes.
+#![allow(deprecated)]
+
 use std::sync::{Mutex, mpsc};
 use std::time::{Duration, Instant};
 
@@ -9,13 +14,12 @@ use ring::Ring;
 use ring::prelude::*;
 
 /// Written once after its own drain, as a `LayoutDone` handler writes.
-#[derive(Default)]
+#[derive(Default, Resource)]
 struct Late(bool);
-impl Resource for Late {}
 
 /// When the runner started.
+#[derive(Resource)]
 struct Started(Instant);
-impl Resource for Started {}
 
 /// How long after the start `Late`'s change was heard.
 static HEARD_AFTER: Mutex<Option<Duration>> = Mutex::new(None);

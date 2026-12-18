@@ -69,13 +69,12 @@ impl Namespace for Test {
     }
 }
 
-#[derive(Default)]
+#[derive(Default, Resource)]
 struct Log {
     opened: Vec<Settings>,
     changed: Vec<Change>,
     failed: Vec<String>,
 }
-impl Resource for Log {}
 
 fn on_config(app: &mut App, ConfigEvent(event): &ConfigEvent<Test>) {
     let mut log = app.resource_mut::<Log>();
@@ -104,7 +103,7 @@ impl Drop for Kill {
 fn run_until(app: &mut App, done: impl Fn(&Log) -> bool) {
     for _ in 0..50 {
         app.tick();
-        if done(app.resource::<Log>()) {
+        if done(&app.resource::<Log>()) {
             return;
         }
         Ring::turn(app);

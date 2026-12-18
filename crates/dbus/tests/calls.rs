@@ -9,9 +9,8 @@ use ring::prelude::*;
 const NM: &str = "org.freedesktop.NetworkManager";
 const NM_PATH: &str = "/org/freedesktop/NetworkManager";
 
-#[derive(Default)]
+#[derive(Default, Resource)]
 struct Replies(Vec<MethodReply>);
-impl Resource for Replies {}
 
 fn log(app: &mut App, e: &MethodReply) {
     app.resource_mut::<Replies>().0.push(e.clone());

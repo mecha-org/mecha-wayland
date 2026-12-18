@@ -17,13 +17,11 @@ pub struct GrabPresses(pub bool);
 
 impl Component for GrabPresses {}
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Signal)]
 pub struct ContactClaimed {
     pub contact: ContactId,
     pub by: NodeId,
 }
-
-impl Signal for ContactClaimed {}
 
 /// Claiming a contact from a handler.
 pub trait ContextClaim {

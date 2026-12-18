@@ -57,9 +57,8 @@ mod ev {
     pub const LOCK_CONFIGURE: u16 = 0;
 }
 
-#[derive(Default)]
+#[derive(Default, Resource)]
 struct Log(Vec<String>);
-impl Resource for Log {}
 
 fn log_locked(app: &mut App, _: &SessionLocked) {
     app.resource_mut::<Log>().0.push("locked".into());

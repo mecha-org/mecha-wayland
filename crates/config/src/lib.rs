@@ -95,12 +95,12 @@ pub mod prelude {
 }
 
 /// An event in `T`'s namespace.
+#[derive(Signal)]
 pub struct ConfigEvent<T: Namespace>(pub Event<T>);
-impl<T: Namespace + 'static> Signal for ConfigEvent<T> {}
 
 /// The opened client `T`, kept for any system to read.
+#[derive(Resource)]
 pub struct Client<T>(pub T);
-impl<T: 'static> Resource for Client<T> {}
 
 /// Raises one client type's signal for an outcome.
 type Raise = fn(&mut App, &Outcome);
@@ -118,6 +118,7 @@ struct Requested {
 const INOTIFY_BUFFER: usize = 4096;
 
 /// The app's settings source, inotify read and daemon links.
+#[derive(Resource)]
 pub struct Config {
     source: Source,
     requested: Vec<Requested>,
@@ -128,7 +129,6 @@ pub struct Config {
     outcomes: Vec<Outcome>,
     links: Vec<Link>,
 }
-impl Resource for Config {}
 
 impl Config {
     /// Ask to open `T`'s namespace. The client arrives as `Event::Opened`.

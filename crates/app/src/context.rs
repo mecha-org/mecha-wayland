@@ -2,7 +2,7 @@
 
 use crate::handler::Targets;
 use crate::query::CompMut;
-use crate::resource::ResourceMut;
+use crate::resource::{ResourceMut, ResourceRef};
 use crate::{
     App, Build, Bundle, Component, Event, Handle, NodeId, Query, Resource, Signal, Tree, Widget,
 };
@@ -123,7 +123,7 @@ impl<'a, W: Widget> Context<'a, W> {
     /// # Panics
     ///
     /// If `R` is not inserted.
-    pub fn resource<R: Resource>(&self) -> &R {
+    pub fn resource<R: Resource>(&self) -> ResourceRef<'_, R> {
         self.app.resource::<R>()
     }
 

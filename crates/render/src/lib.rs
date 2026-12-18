@@ -308,13 +308,11 @@ impl Component for Drawn {}
 // ---------------------------------------------------------------------------
 
 /// One scene per live window. A backend's whole surface is [`Scenes::queue`].
-#[derive(Debug)]
+#[derive(Debug, Resource)]
 pub struct Scenes {
     buffers: usize,
     scenes: Vec<(NodeId, Scene)>,
 }
-
-impl Resource for Scenes {}
 
 impl Scenes {
     /// Keeps `buffers` frames of damage per window.
@@ -436,11 +434,19 @@ impl Module for RenderModule {
 // ---------------------------------------------------------------------------
 
 /// A `Layout` change: note the node and ask for its window.
+// TODO(revisions): marks Drawn dirty and asks RequestFrame on OnChanged<Layout> -> frame pipeline
+// on revisions: the runner requests the frame; on_frame (after LayoutDone) compares each node's
+// Layout component revision with one stored in Drawn (component revisions), then delete this.
+#[allow(deprecated)]
 fn on_layout_changed(app: &mut App, e: &Emitted<OnChanged<Layout>>) {
     note(app, &e.targets);
 }
 
 /// An `AnimatedPaint` change: note the node and ask for its window.
+// TODO(revisions): marks Drawn dirty and asks RequestFrame on OnChanged<AnimatedPaint> -> frame
+// pipeline on revisions: walk compares the AnimatedPaint component revision with Drawn's seen
+// revision (component revisions), then delete this and `note`.
+#[allow(deprecated)]
 fn on_paint_changed(app: &mut App, e: &Emitted<OnChanged<AnimatedPaint>>) {
     note(app, &e.targets);
 }
@@ -449,6 +455,10 @@ fn on_paint_changed(app: &mut App, e: &Emitted<OnChanged<AnimatedPaint>>) {
 /// own pixels do not change; its descendants' bounds move or are cut with
 /// it, so the walk damages them without marks. So `dirty` always means a
 /// layout or paint change.
+// TODO(revisions): asks RequestFrame (no mark) on OnChanged<Viewport> -> frame pipeline on
+// revisions: the runner requests the frame and walk damages descendants when the Viewport
+// component revision moved (component revisions), then delete this.
+#[allow(deprecated)]
 fn on_viewport_changed(app: &mut App, e: &Emitted<OnChanged<Viewport>>) {
     let mut windows: Vec<NodeId> = Vec::new();
     for &id in e.targets.iter() {
@@ -490,6 +500,8 @@ fn note(app: &mut App, targets: &[NodeId]) {
 /// A removed window loses its scene; a removed subtree under a window
 /// left pixels behind, so its window gets a frame even when no sibling
 /// moved. A stale parent is skipped: its own `Removed` follows.
+// TODO(revisions): drains Scenes' changed record so the OnChanged drain skips it; nothing reads it -> delete this call with the bit in step remove OnChanged/PostTick
+#[allow(deprecated)]
 fn on_removed(app: &mut App, r: &Removed) {
     if r.parent == app.root() {
         if app.resource::<Scenes>().has(r.id) {
@@ -523,6 +535,8 @@ fn on_moved(app: &mut App, m: &Moved) {
 
 /// Rebuild the window's scene from the live `Layout` and
 /// `AnimatedPaint`. A stale id or a non-window is ignored. Nothing here raises `RequestFrame`.
+// TODO(revisions): drains Scenes' changed record so the OnChanged drain skips it; nothing reads it -> delete this call with the bit in step remove OnChanged/PostTick
+#[allow(deprecated)]
 fn on_frame(app: &mut App, f: &Frame) {
     let w = f.0;
     let Some(win) = app.widget::<Window>(w) else {

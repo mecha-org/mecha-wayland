@@ -2,7 +2,7 @@ use app::{App, Context, Spawner, Widget};
 use atlas::FontId;
 use theme::FontWeight;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, app::Resource)]
 pub struct FontBook {
     entries: Vec<(u16, FontId)>,
 }
@@ -80,8 +80,6 @@ impl FontBook {
         }
     }
 }
-
-impl app::Resource for FontBook {}
 
 pub trait IntoWeight: private::Sealed {
     fn into_weight(self) -> u16;

@@ -25,14 +25,12 @@ pub enum ThemeMode {
     Dark,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, app::Resource)]
 pub struct MechanixTheme {
     mode: ThemeMode,
     pub colors: ColorScheme,
     pub typography: Typography,
 }
-
-impl app::Resource for MechanixTheme {}
 
 impl Default for MechanixTheme {
     #[inline]

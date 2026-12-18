@@ -21,6 +21,7 @@ use xkbcommon::xkb;
 
 use crate::Surfaces;
 
+#[derive(Resource)]
 pub(crate) struct Seat {
     seat: WlSeat,
     pointer: Option<WlPointer>,
@@ -48,7 +49,6 @@ pub(crate) struct Seat {
     /// have none of their own, report.
     last_time: u32,
 }
-impl Resource for Seat {}
 
 /// The xkb state for one keyboard: the context (shared, owns include
 /// paths), the compiled keymap, and the mutable state updated on each
@@ -410,7 +410,7 @@ pub(crate) fn on_keyboard(app: &mut App, e: &WlKeyboardEvent) {
 fn signal_key(app: &mut App, key: u32, state: KeyState) {
     let (meaning, modifiers) = {
         let seat = app.resource::<Seat>();
-        (decode(seat, key), seat.modifiers)
+        (decode(&seat, key), seat.modifiers)
     };
     // Update the xkb state after decoding, so the keysym reported
     // for this event is not affected by the event itself (per

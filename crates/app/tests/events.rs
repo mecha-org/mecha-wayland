@@ -1,6 +1,10 @@
 //! Signals and systems, events and handlers, the queues, and the flush
 //! order.
 
+// TODO(revisions): only tick_sends_tick_then_post_tick_and_flushes uses PostTick -> in step
+// remove OnChanged/PostTick rewrite it as "tick sends Tick and flushes", then delete this allow.
+#![allow(deprecated)]
+
 use std::cell::RefCell;
 use std::process::ExitCode;
 
@@ -48,11 +52,11 @@ impl Widget for Branch {
     }
 }
 
+#[derive(Signal)]
 struct Ping;
-impl Signal for Ping {}
 
+#[derive(Signal)]
 struct Pong;
-impl Signal for Pong {}
 
 struct Inc;
 impl Event for Inc {}
@@ -377,9 +381,8 @@ fn emit_all_is_queued_and_visits_the_root_then_descendants_in_tree_order() {
 
 #[test]
 fn emit_all_snapshots_targets_and_reports_them_even_if_removed_before_flush() {
-    #[derive(Default)]
+    #[derive(Default, Resource)]
     struct Emissions(Vec<(u32, Vec<NodeId>)>);
-    impl Resource for Emissions {}
 
     fn on_emitted(app: &mut App, e: &Emitted<Add>) {
         for &id in e.targets.iter() {

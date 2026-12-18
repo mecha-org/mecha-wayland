@@ -4,18 +4,22 @@ use std::process::ExitCode;
 use crate::component::{Component, Components};
 use crate::context::Context;
 use crate::handler::{Handler, HandlerColumns, Targets, dispatch, dispatch_first};
+// TODO(revisions): imports OnChanged/PostTick for the drains and tick() -> drop both from
+// this import in step remove OnChanged/PostTick, then delete this allow.
+#[allow(deprecated)]
 use crate::message::{Emitted, Moved, OnChanged, PostTick, Removed, Spawned, Tick};
 use crate::nodes::{Node, Nodes};
 use crate::query::{CompMut, Data, Query};
-use crate::resource::{ResourceMut, Resources};
+use crate::queue::{Host, Queue};
+use crate::resource::{ResourceMut, ResourceRef, Resources};
 use crate::slots::Slots;
 use crate::system::{System, Systems};
 use crate::tree::Tree;
 use crate::widgets::{Root, Widgets};
-use crate::{Build, Bundle, Event, Handle, Module, NodeId, Resource, Signal, Widget};
+use crate::{Build, Bundle, Event, Handle, Module, NodeId, Resource, Revision, Signal, Widget};
 
-/// A queued unit of work: a signal or an event with its dispatch baked
-/// in, so the queue needs no knowledge of the concrete type.
+/// A queued event with its dispatch baked in, so the queue needs no
+/// knowledge of the concrete type. Signals have their own inline queue.
 pub(crate) type Job = Box<dyn FnOnce(&mut App)>;
 
 /// The runtime: a tree of nodes, each backed by a widget stored in a
@@ -27,8 +31,8 @@ pub(crate) type Job = Box<dyn FnOnce(&mut App)>;
 /// per type, no slot. The tree is never empty: [`App::new`]
 /// creates the root, which is its own parent and cannot be removed.
 ///
-/// Messages are queued, never run inline: [`App::signal`] and
-/// [`App::emit`] push jobs, [`App::flush`] runs them.
+/// Messages are queued, never run inline: [`App::signal`] pushes onto the
+/// signal queue, [`App::emit`] pushes a job, [`App::flush`] runs them.
 pub struct App {
     slots: Slots,
     nodes: Nodes,
@@ -41,8 +45,9 @@ pub struct App {
     pub(crate) handlers: HandlerColumns,
     /// Events wait here. Drained before every signal.
     events: VecDeque<Job>,
-    /// Signals wait here. One runs per round of `flush`.
-    signals: VecDeque<Job>,
+    /// Signals wait here, in one buffer for every type. One runs per
+    /// round of `flush`.
+    signals: Queue<App>,
     /// What [`App::has_pending_work`] asks: one check per component, one
     /// per resource (counting only while a system listens for it), and the
     /// ones modules add with [`App::pending_check`].
@@ -69,7 +74,7 @@ impl App {
             systems: Systems::new(),
             handlers: HandlerColumns::new(),
             events: VecDeque::new(),
-            signals: VecDeque::new(),
+            signals: Queue::new(),
             pending: Vec::new(),
             runner: None,
         };
@@ -344,6 +349,10 @@ impl App {
     /// # Panics
     ///
     /// If `C` is already registered.
+    // TODO(revisions): installs component_pending::<C> and the drain_changed::<C> PostTick
+    // system -> in step remove OnChanged/PostTick delete both lines so this only allocates the
+    // column (component revisions add the stamps); fix the doc comment too.
+    #[allow(deprecated)]
     pub fn register_component<C: Component>(&mut self) -> &mut Self {
         self.components.register::<C>(self.slots.len());
         self.pending.push(component_pending::<C>);
@@ -391,7 +400,7 @@ impl App {
 
     /// Fetch one or more columns and resources as views: `&C` for a
     /// [`Comps`](crate::Comps), `&mut C` for a [`CompsMut`](crate::CompsMut),
-    /// [`Res<R>`](crate::Res) for a `&R`, [`ResMut<R>`](crate::ResMut) for a
+    /// [`Res<R>`](crate::Res) for a [`ResourceRef`](crate::ResourceRef), [`ResMut<R>`](crate::ResMut) for a
     /// [`ResourceMut`](crate::ResourceMut), or a tuple of up to six of
     /// those.
     ///
@@ -403,9 +412,8 @@ impl App {
     /// # #[derive(Default)]
     /// # struct Rect;
     /// # impl Component for Rect {}
-    /// # #[derive(Default)]
+    /// # #[derive(Default, Resource)]
     /// # struct Windows;
-    /// # impl Resource for Windows {}
     /// # let mut app = App::new();
     /// # app.register_component::<Style>();
     /// # app.register_component::<Rect>();
@@ -446,9 +454,8 @@ impl App {
     /// # #[derive(Default)]
     /// # struct Rect;
     /// # impl Component for Rect {}
-    /// # #[derive(Default)]
+    /// # #[derive(Default, Resource)]
     /// # struct Windows;
-    /// # impl Resource for Windows {}
     /// # let mut app = App::new();
     /// # app.register_component::<Rect>();
     /// # app.init_resource::<Windows>();
@@ -488,6 +495,10 @@ impl App {
     /// installs the [`PostTick`] system that turns the changed record into
     /// an [`OnChanged<R>`](crate::OnChanged) signal each tick; a replace
     /// does not install it again, since systems are never removed.
+    // TODO(revisions): first insert installs resource_pending::<R> and drain_resource_changed::<R>
+    // -> delete the `if old.is_none()` block in step remove OnChanged/PostTick (the write stamp
+    // already records the change); fix the doc comment too.
+    #[allow(deprecated)]
     pub fn insert_resource<R: Resource>(&mut self, value: R) -> Option<R> {
         let old = self.resources.insert(value);
         if old.is_none() {
@@ -502,6 +513,9 @@ impl App {
     /// present, so a module can call it for a resource an earlier module
     /// may already have provided. Installs the same drain as
     /// [`App::insert_resource`] when it inserts.
+    // TODO(revisions): installs the same resource drain as insert_resource -> delete the two
+    // pushes in step remove OnChanged/PostTick, leaving `self.resources.init::<R>()`.
+    #[allow(deprecated)]
     pub fn init_resource<R: Resource + Default>(&mut self) -> &mut Self {
         if self.resources.init::<R>() {
             self.pending.push(resource_pending::<R>);
@@ -510,7 +524,8 @@ impl App {
         self
     }
 
-    /// Whether an `R` is present. One hash; the getters panic instead.
+    /// Whether an `R` is present: one slot index, through a map lookup
+    /// only for a generic type. The getters panic instead.
     pub fn has_resource<R: Resource>(&self) -> bool {
         self.resources.has::<R>()
     }
@@ -521,7 +536,7 @@ impl App {
     ///
     /// If no `R` was inserted or initialised: a setup bug, the same class
     /// as an unregistered component.
-    pub fn resource<R: Resource>(&self) -> &R {
+    pub fn resource<R: Resource>(&self) -> ResourceRef<'_, R> {
         self.resources.get::<R>()
     }
 
@@ -535,6 +550,12 @@ impl App {
         self.resources.get_mut::<R>()
     }
 
+    /// The last [`Revision`] handed out: what a reader remembers, to ask
+    /// [`Revision::changed_since`] later.
+    pub fn revision(&self) -> Revision {
+        self.resources.revision()
+    }
+
     /// Whether `R` was written since the last call, clearing the record.
     /// The resource half of [`App::take_changed`]; the
     /// [`OnChanged<R>`](crate::OnChanged) drain is written in terms of
@@ -543,6 +564,9 @@ impl App {
     /// # Panics
     ///
     /// If no `R` was inserted or initialised.
+    #[deprecated(note = "compare `Revision`s: `app.resource::<R>().changed_since(seen)`")]
+    // TODO(revisions): deprecated itself; reads the changed bit -> delete it with the bit in step remove OnChanged/PostTick
+    #[allow(deprecated)]
     pub fn take_resource_changed<R: Resource>(&mut self) -> bool {
         self.resources.take_changed::<R>()
     }
@@ -559,14 +583,16 @@ impl App {
     /// Queue `signal` for the systems registered for `S`. Nothing runs
     /// until [`App::flush`]. If no system is registered for `S` right
     /// now the signal is dropped here, so unlistened traffic costs one
-    /// hash; a system registered between the send and the flush still
-    /// runs, because the job looks the run up when it runs.
+    /// slot lookup; a system registered between the send and the flush
+    /// still runs, because the run reads the systems by slot when it runs.
     pub fn signal<S: Signal>(&mut self, signal: S) {
-        if !self.systems.has::<S>() {
+        let Some(slot) = self.systems.slot::<S>() else {
+            return;
+        };
+        if !self.systems.heard(slot) {
             return;
         }
-        self.signals
-            .push_back(Box::new(move |app: &mut App| run_signal(app, &signal)));
+        self.signals.push(slot, signal);
     }
 
     // ── events ───────────────────────────────────────────────────────────
@@ -629,9 +655,8 @@ impl App {
             while let Some(job) = self.events.pop_front() {
                 job(self);
             }
-            match self.signals.pop_front() {
-                Some(job) => job(self),
-                None => break,
+            if !Queue::run_next(self) {
+                break;
             }
         }
     }
@@ -659,6 +684,9 @@ impl App {
     /// One step of the loop: queue [`Tick`], queue [`PostTick`], flush.
     /// `Tick`'s systems run, then everything they caused, then `PostTick`'s
     /// systems, then everything those caused.
+    // TODO(revisions): tick() queues PostTick for the drains -> delete `self.signal(PostTick)` in
+    // step remove OnChanged/PostTick; tick() then sends only Tick and flushes (fix the docs).
+    #[allow(deprecated)]
     pub fn tick(&mut self) {
         self.signal(Tick);
         self.signal(PostTick);
@@ -715,11 +743,21 @@ fn default_runner(mut app: App) -> ExitCode {
     }
 }
 
-/// Run `signal` through every system for `S`, by index, so a system
-/// registered during the pass runs in it.
-fn run_signal<S: Signal>(app: &mut App, signal: &S) {
+impl Host for App {
+    fn queue(&mut self) -> &mut Queue<Self> {
+        &mut self.signals
+    }
+
+    fn run<S: 'static>(&mut self, slot: u32, value: S) {
+        run_signal(self, slot, &value);
+    }
+}
+
+/// Run `signal` through every system in `slot`, `S`'s slot, by index, so
+/// a system registered during the pass runs in it.
+fn run_signal<S: 'static>(app: &mut App, slot: u32, signal: &S) {
     let mut i = 0;
-    while let Some(system) = app.systems.get::<S>(i) {
+    while let Some(system) = app.systems.get::<S>(slot, i) {
         system(app, signal);
         i += 1;
     }
@@ -737,6 +775,9 @@ fn run_event<E: Event>(app: &mut App, event: E, targets: Targets) {
 /// and, if anything came out, emit once to all of it. On `PostTick`
 /// rather than `Tick` so that writes by every `Tick` system, whenever it
 /// was registered, and by every event `Tick` caused, fire in this tick.
+// TODO(revisions): the PostTick drain behind OnChanged<C> -> delete in step remove
+// OnChanged/PostTick, with take_changed once unused (component revisions replace it).
+#[allow(deprecated)]
 fn drain_changed<C: Component>(app: &mut App, _: &PostTick) {
     let ids: Vec<NodeId> = app.take_changed::<C>().collect();
     if !ids.is_empty() {
@@ -751,6 +792,10 @@ fn component_pending<C: Component>(app: &App) -> bool {
 
 /// Whether `R` was written since its drain and a system listens for it.
 /// Unheard, its drain delivers nothing, so the write leaves no work.
+// TODO(revisions): has_pending_work's check for an unheard OnChanged<R> -> delete in step
+// remove OnChanged/PostTick; how the runner then sees a write after its check ("flush until
+// quiet") is open, decide in step frame pipeline on revisions.
+#[allow(deprecated)]
 fn resource_pending<R: Resource>(app: &App) -> bool {
     app.systems.has::<OnChanged<R>>() && app.resources.is_changed::<R>()
 }
@@ -758,6 +803,9 @@ fn resource_pending<R: Resource>(app: &App) -> bool {
 /// The `PostTick` system behind `OnChanged<R>`: clear the record and, if
 /// it was set, signal once. On `PostTick` for the same reason as
 /// `drain_changed`.
+// TODO(revisions): the PostTick drain behind OnChanged<R> -> delete in step remove
+// OnChanged/PostTick, with take_resource_changed once unused.
+#[allow(deprecated)]
 fn drain_resource_changed<R: Resource>(app: &mut App, _: &PostTick) {
     if app.take_resource_changed::<R>() {
         app.signal(OnChanged::<R>::new());
@@ -851,7 +899,7 @@ impl<W: Widget> Spawner<'_, W> {
     }
 
     /// See [`App::resource`]. Panics if `R` is not inserted.
-    pub fn resource<R: Resource>(&self) -> &R {
+    pub fn resource<R: Resource>(&self) -> ResourceRef<'_, R> {
         self.app.resource::<R>()
     }
 
@@ -877,6 +925,52 @@ impl<W: Widget> Spawner<'_, W> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use std::cell::RefCell;
+
+    use crate::Signal;
+
+    thread_local! {
+        static RUNS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// `Burst(0)` sends `Burst(1..=500)`, each with a 64-byte payload.
+    #[derive(Signal)]
+    struct Burst(u32, [u8; 64]);
+
+    #[derive(Signal)]
+    struct After(u8);
+
+    fn burst(app: &mut App, s: &Burst) {
+        assert!(s.1.iter().all(|&b| b == s.0 as u8), "payload intact");
+        RUNS.with(|r| r.borrow_mut().push(format!("B {}", s.0)));
+        if s.0 == 0 {
+            for n in 1..=500u32 {
+                app.signal(Burst(n, [n as u8; 64]));
+            }
+        }
+    }
+
+    fn after(_: &mut App, s: &After) {
+        RUNS.with(|r| r.borrow_mut().push(format!("A {}", s.0)));
+    }
+
+    #[test]
+    fn a_system_sending_many_of_its_own_type_grows_the_queue_under_live_signals() {
+        let mut app = App::new();
+        app.system(burst);
+        app.system(after);
+        app.signal(Burst(0, [0; 64]));
+        app.signal(After(7));
+        let initial = app.signals.capacity();
+        app.flush();
+        let grown = app.signals.capacity();
+        assert!(grown > 4 * initial, "grew: {initial} -> {grown}");
+        assert!(app.signals.is_empty());
+        let mut want = vec!["B 0".to_string(), "A 7".to_string()];
+        want.extend((1..=500).map(|n| format!("B {n}")));
+        assert_eq!(RUNS.with(|r| std::mem::take(&mut *r.borrow_mut())), want);
+    }
 
     #[test]
     fn root_is_column_zero_slot_zero() {

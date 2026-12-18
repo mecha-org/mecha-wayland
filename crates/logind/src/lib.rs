@@ -38,61 +38,50 @@ const SESSION: &str = "org.freedesktop.login1.Session";
 const NO_SUCH_SESSION: &str = "org.freedesktop.login1.NoSuchSession";
 
 /// The session is gone. Raised once.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Signal)]
 pub struct SessionEnded;
-impl Signal for SessionEnded {}
 
 /// logind asked the session to lock.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Signal)]
 pub struct LockRequested;
-impl Signal for LockRequested {}
 
 /// logind asked the session to unlock.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Signal)]
 pub struct UnlockRequested;
-impl Signal for UnlockRequested {}
 
 /// The session's `LockedHint` changed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Signal)]
 pub struct LockedHintChanged(pub bool);
-impl Signal for LockedHintChanged {}
 
 /// The system is about to sleep (`true`) or has woken (`false`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Signal)]
 pub struct PrepareForSleep(pub bool);
-impl Signal for PrepareForSleep {}
 
 /// Set the session's `LockedHint`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Signal)]
 pub struct SetLockedHint(pub bool);
-impl Signal for SetLockedHint {}
 
 /// Set the session's `IdleHint`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Signal)]
 pub struct SetIdleHint(pub bool);
-impl Signal for SetIdleHint {}
 
 /// Ask logind to lock the session (`Session.Lock`): its lock screen
 /// answers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Signal)]
 pub struct LockSession;
-impl Signal for LockSession {}
 
 /// Ask logind to suspend the system.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Signal)]
 pub struct Suspend;
-impl Signal for Suspend {}
 
 /// Take an inhibitor, unless one of its kind is held or asked for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Signal)]
 pub struct TakeInhibitor(pub Inhibitor);
-impl Signal for TakeInhibitor {}
 
 /// Release the inhibitor of this one's kind. One still asked for is
 /// dropped as its reply comes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Signal)]
 pub struct ReleaseInhibitor(pub Inhibitor);
-impl Signal for ReleaseInhibitor {}
 
 /// An inhibitor: what it inhibits, how, and why, as logind's `Inhibit`
 /// takes them. Its kind is `what` and `mode`: one of each at a time.
@@ -198,6 +187,7 @@ enum Standing {
 }
 
 /// The session as logind last said.
+#[derive(Resource)]
 pub struct Session {
     bus: BusId,
     /// What `GetSession` was asked for: `XDG_SESSION_ID`, or `auto`.
@@ -214,7 +204,6 @@ pub struct Session {
     inhibitors: Vec<(Inhibitor, Hold)>,
     calls: Vec<(CallId, Pending)>,
 }
-impl Resource for Session {}
 
 impl Session {
     /// The session checked out as ours, and has not ended.

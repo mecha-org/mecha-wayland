@@ -13,9 +13,8 @@ const PULSE_HOLD: Duration = Duration::from_millis(100);
 
 /// The click handler starts the pulse; the next frame after its hold time
 /// restores the button's target padding. Layout animation handles both legs.
-#[derive(Default)]
+#[derive(Default, Resource)]
 struct Pulses(Vec<(NodeId, Instant)>);
-impl Resource for Pulses {}
 
 fn restore_pulses(app: &mut App, frame: &Frame) {
     let now = app.resource::<Time>().now();

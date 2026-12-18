@@ -6,13 +6,12 @@ use ring::prelude::*;
 const NM: &str = "org.freedesktop.NetworkManager";
 const NM_PATH: &str = "/org/freedesktop/NetworkManager";
 
-#[derive(Default)]
+#[derive(Default, Resource)]
 struct Log {
     replies: Vec<MethodReply>,
     gone: usize,
     kept: Vec<IncomingCall>,
 }
-impl Resource for Log {}
 
 fn on_reply(app: &mut App, e: &MethodReply) {
     app.resource_mut::<Log>().replies.push(e.clone());

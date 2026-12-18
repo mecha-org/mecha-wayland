@@ -96,7 +96,7 @@ fn tuning_from_env() -> Tuning {
 /// What the logger saw of the list. The `Scrollable` has no offset or
 /// velocity API, so the release speed is estimated here from the same
 /// events with the same tracker, and the rest read off its `Viewport`.
-#[derive(Default)]
+#[derive(Default, Resource)]
 struct Motion {
     /// Each contact down on the list.
     strokes: Vec<Stroke>,
@@ -112,8 +112,6 @@ struct Stroke {
     moved: bool,
     tracker: VelocityTracker,
 }
-
-impl Resource for Motion {}
 
 fn list(app: &mut App) -> Option<NodeId> {
     app.widgets::<Scrollable>().map(|(id, _)| id).next()

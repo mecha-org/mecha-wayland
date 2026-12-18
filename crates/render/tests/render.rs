@@ -1022,9 +1022,8 @@ fn renderer_reads_displayed_window_and_content_geometry_not_targets() {
 
 #[test]
 fn frame_time_layout_changes_damage_equal_bounds() {
-    #[derive(Default)]
+    #[derive(Default, Resource)]
     struct NextLayout(Option<(NodeId, Layout)>);
-    impl Resource for NextLayout {}
 
     fn animate(app: &mut App, _: &Frame) {
         let next = app.resource_mut::<NextLayout>().0.take();

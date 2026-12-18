@@ -18,12 +18,11 @@ use window::prelude::*;
 const FRAME: Duration = Duration::from_millis(16);
 
 /// Every `FrameRequested` not yet answered.
-#[derive(Default)]
+#[derive(Default, Resource)]
 struct Requests(Vec<NodeId>);
-impl Resource for Requests {}
 
 /// The nodes each event reached, in order.
-#[derive(Default)]
+#[derive(Default, Resource)]
 struct Log {
     presses: Vec<NodeId>,
     clicks: Vec<NodeId>,
@@ -31,7 +30,6 @@ struct Log {
     /// The node each `ContactClaimed` named.
     claims: Vec<NodeId>,
 }
-impl Resource for Log {}
 
 /// The WSI stand-in's ear: it answers each request with a `Frame` on the
 /// next [`Fixture::frame`], as a compositor's callback comes later.
@@ -157,7 +155,7 @@ impl Fixture {
     fn scroll(&self) -> Point {
         self.app.component::<Viewport>(self.list).unwrap().scroll
     }
-    fn log(&self) -> &Log {
+    fn log(&self) -> ResourceRef<'_, Log> {
         self.app.resource::<Log>()
     }
 

@@ -5,14 +5,12 @@ use ring::prelude::*;
 use timer::prelude::*;
 
 /// Every fire, in order: which timer and when.
-#[derive(Default)]
+#[derive(Default, Resource)]
 struct Log(Vec<(TimerId, Instant)>);
-impl Resource for Log {}
 
 /// The ids `Probe::build` registered, in registration order.
-#[derive(Default)]
+#[derive(Default, Resource)]
 struct Ids(Vec<TimerId>);
-impl Resource for Ids {}
 
 fn app() -> App {
     let mut app = App::new();
@@ -79,9 +77,8 @@ struct Poke {
 impl Event for Poke {}
 
 /// What the `ContextTimers` calls of a `Cmd::All` returned.
-#[derive(Default)]
+#[derive(Default, Resource)]
 struct Results(Vec<bool>);
-impl Resource for Results {}
 
 struct Probe {
     ids: Vec<TimerId>,

@@ -239,7 +239,7 @@ enum Source {
 /// a system on the core's `OnChanged<Atlas>`, sent at the `PostTick` of
 /// any tick that took `resource_mut::<Atlas>()`, reading through
 /// `resource::<Atlas>()` so the drain is not itself a write.
-#[derive(Debug)]
+#[derive(Debug, Resource)]
 pub struct Atlas {
     /// Device pixels per logical pixel.
     scale: f32,
@@ -260,8 +260,6 @@ pub struct Atlas {
     /// Indexed by the index `Owner::External` carries.
     externals: Vec<External>,
 }
-
-impl Resource for Atlas {}
 
 impl Default for Atlas {
     fn default() -> Self {

@@ -1,5 +1,8 @@
 use crate::color::{ColorSource, IntoColorSource};
 use crate::text::{Text, TextContextExt, text};
+// TODO(revisions): `OnChanged` is imported only for the `fit_ticks` handler in `build` ->
+// import `Resized` instead in step "Resized".
+#[allow(deprecated)]
 use app::{Build, Context, Event, Handle, OnChanged, Spawner, Widget};
 use geometry::{Color, Insets, Point, Rect};
 use interactivity::prelude::{ContactId, ContextClaim, Press, PressCancelled, PressMoved, Release};
@@ -808,6 +811,9 @@ impl Build for SliderBuilder {
 impl Widget for Slider {
     type Builder = SliderBuilder;
 
+    // TODO(revisions): the OnChanged<ComputedLayout> handler runs `fit_ticks` when the track's
+    // laid-out length changes -> listen to `Resized` (step "Resized").
+    #[allow(deprecated)]
     fn build(b: SliderBuilder, me: Handle<Self>, s: &mut Spawner<'_, Self>) -> Self {
         let tick = b.tick_spec();
         let label_spec = b.label_spec();

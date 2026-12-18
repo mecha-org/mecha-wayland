@@ -695,10 +695,10 @@ impl Widget for Input {
                 let atlas = ctx.resource::<Atlas>();
                 if hidden {
                     let masked = mask(&string);
-                    let masked_off = crate::text::hit_position(atlas, font, font_px, &masked, x);
+                    let masked_off = crate::text::hit_position(&atlas, font, font_px, &masked, x);
                     unmask_offset(&string, masked_off)
                 } else {
-                    crate::text::hit_position(atlas, font, font_px, &string, x)
+                    crate::text::hit_position(&atlas, font, font_px, &string, x)
                 }
             };
             ctx.me().cursor = offset;
@@ -755,7 +755,7 @@ fn sync(ctx: &mut Context<'_, Input>) {
     ctx.at(content).unwrap().set_text(display);
     let x = if focused {
         let atlas = ctx.resource::<Atlas>();
-        crate::text::measure(atlas, font, font_px, &before_cursor)
+        crate::text::measure(&atlas, font, font_px, &before_cursor)
     } else {
         0.0
     };

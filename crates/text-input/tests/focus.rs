@@ -231,9 +231,8 @@ fn a_press_on_nothing_focusable_keeps_the_field() {
 
 #[test]
 fn programmatic_focus_move_blurs_the_previous_field() {
-    #[derive(Default)]
+    #[derive(Default, Resource)]
     struct Seen(Vec<(NodeId, bool)>);
-    impl Resource for Seen {}
 
     let mut ui = ui();
     ui.f.app.init_resource::<Seen>();

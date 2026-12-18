@@ -80,8 +80,8 @@ pub struct ToplevelInfo {
 /// Sent at most once per dispatch, after the events of that dispatch,
 /// when a `done`, a `closed` or the manager's `finished` changed the
 /// list.
+#[derive(Signal)]
 pub struct ToplevelsChanged;
-impl Signal for ToplevelsChanged {}
 
 /// The fields the events since the last `done` have set.
 struct Pending {
@@ -105,6 +105,7 @@ struct Entry {
 }
 
 /// The open windows. See the module docs.
+#[derive(Resource)]
 pub struct Toplevels {
     manager: Option<ZwlrForeignToplevelManagerV1>,
     info_manager: Option<MxForeignToplevelInfoManagerV1>,
@@ -115,7 +116,6 @@ pub struct Toplevels {
     /// The list changed since the last `ToplevelsChanged`.
     dirty: bool,
 }
-impl Resource for Toplevels {}
 
 impl Toplevels {
     /// Toplevels that have had a `done`, in the order they appeared.
@@ -260,6 +260,10 @@ fn on_manager(app: &mut App, e: &ZwlrForeignToplevelManagerV1Event) {
 
 /// One `ToplevelsChanged` for everything the events of this dispatch
 /// changed.
+// TODO(revisions): `PostTick` coalesces the `dirty` flag into one `ToplevelsChanged` per dispatch
+// -> owner signals: `on_handle` signals `ToplevelsChanged` at the protocol's `done`/`closed`
+// and `dirty` goes; whether per-dispatch coalescing is still wanted, decide in step owner signals.
+#[allow(deprecated)]
 fn on_post_tick(app: &mut App, _: &PostTick) {
     let dirty = std::mem::take(&mut app.resource_mut::<Toplevels>().dirty);
     if dirty {

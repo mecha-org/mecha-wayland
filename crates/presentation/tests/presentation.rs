@@ -123,13 +123,11 @@ mod ev {
     pub const TOUCH_CANCEL: u16 = 4;
 }
 
-#[derive(Default)]
+#[derive(Default, Resource)]
 struct Log(Vec<String>);
 /// The `time` of every `ContactInput`, in arrival order.
-#[derive(Default)]
+#[derive(Default, Resource)]
 struct ContactTimes(Vec<u32>);
-impl Resource for Log {}
-impl Resource for ContactTimes {}
 fn log_resized(app: &mut App, e: &Emitted<Resized>) {
     app.resource_mut::<Log>().0.push(format!(
         "Resized {}x{}",
@@ -141,9 +139,8 @@ fn log_scale(app: &mut App, e: &Emitted<ScaleFactorChanged>) {
         .0
         .push(format!("Scale {}", e.event.scale));
 }
-#[derive(Default)]
+#[derive(Default, Resource)]
 struct Rescales(Vec<Vec<NodeId>>);
-impl Resource for Rescales {}
 fn log_rescaled(app: &mut App, e: &Emitted<Rescaled>) {
     app.resource_mut::<Rescales>().0.push(e.targets.to_vec());
 }
@@ -1001,9 +998,8 @@ const SET_SCRIM: u16 = 3;
 const EV_SHOWING_HOME: u16 = 0;
 
 /// The `ShowingHome`s a window heard.
-#[derive(Default)]
+#[derive(Default, Resource)]
 struct Homes(Vec<bool>);
-impl Resource for Homes {}
 
 /// Showing home is asked once, and the compositor's word on it comes back
 /// as `ShowingHome`; once it stopped by itself, asking again goes.
@@ -2091,9 +2087,8 @@ fn configures_in_separate_ticks_are_each_acked() {
 }
 
 /// The window a layer configure shows, from the same read: once.
-#[derive(Default)]
+#[derive(Default, Resource)]
 struct ShowOnConfigure(Option<NodeId>);
-impl Resource for ShowOnConfigure {}
 
 fn show_on_configure(app: &mut App, _: &ZwlrLayerSurfaceV1Event) {
     let Some(win) = app.resource_mut::<ShowOnConfigure>().0.take() else {
@@ -2490,12 +2485,11 @@ fn a_frame_uploads_before_drawing() {
 
 /// What the displayed paint held at each `Frame`, against what the atlas
 /// holds for the same glyph then: `(generation, drawn, current)`.
-#[derive(Default)]
+#[derive(Default, Resource)]
 struct StaleProbe {
     key: Option<(atlas::FontId, u16, NodeId)>,
     frames: Vec<(u64, atlas::AtlasTile, atlas::AtlasTile)>,
 }
-impl Resource for StaleProbe {}
 fn probe_frame(app: &mut App, _: &Frame) {
     let Some((font, id, leaf)) = app.resource::<StaleProbe>().key else {
         return;

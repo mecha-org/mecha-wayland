@@ -34,12 +34,10 @@ pub(crate) struct ContactState {
 
 /// Every live contact — the mouse pointer plus each active touch — keyed
 /// by [`ContactId`]. The three reads here are its only public surface.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Resource)]
 pub struct Contacts {
     live: HashMap<ContactId, ContactState>,
 }
-
-impl Resource for Contacts {}
 
 impl Contacts {
     /// Whether `contact` has a button or finger down right now.

@@ -11,7 +11,7 @@ use crate::{Info, Interface, ObjectId, Wayland};
 
 macro_rules! interface {
     ($t:ident, $name:literal, $dispatch:ident) => {
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Resource)]
         pub struct $t(pub ObjectId);
         impl Interface for $t {
             const NAME: &'static str = $name;
@@ -28,7 +28,6 @@ macro_rules! interface {
                 $t(id)
             }
         }
-        impl Resource for $t {}
     };
 }
 
@@ -36,7 +35,7 @@ interface!(WlDisplay, "wl_display", dispatch_display);
 interface!(WlRegistry, "wl_registry", dispatch_registry);
 interface!(WlCallback, "wl_callback", dispatch_callback);
 
-#[derive(Debug)]
+#[derive(Debug, Signal)]
 pub enum WlDisplayEvent {
     /// A protocol error: fatal.
     Error {
@@ -48,9 +47,8 @@ pub enum WlDisplayEvent {
     /// The server released a client id after its destructor.
     DeleteId { display: WlDisplay, id: u32 },
 }
-impl Signal for WlDisplayEvent {}
 
-#[derive(Debug)]
+#[derive(Debug, Signal)]
 pub enum WlRegistryEvent {
     Global {
         registry: WlRegistry,
@@ -63,16 +61,14 @@ pub enum WlRegistryEvent {
         name: u32,
     },
 }
-impl Signal for WlRegistryEvent {}
 
-#[derive(Debug)]
+#[derive(Debug, Signal)]
 pub enum WlCallbackEvent {
     Done {
         callback: WlCallback,
         callback_data: u32,
     },
 }
-impl Signal for WlCallbackEvent {}
 
 impl WlDisplay {
     pub fn sync(self, wl: &mut Wayland) -> WlCallback {

@@ -6,13 +6,11 @@ const PATH: &str = "/mecha/Test";
 const IFACE: &str = "mecha.Test";
 
 /// Whether `on_call` keeps the calls it sees.
-#[derive(Default)]
+#[derive(Default, Resource)]
 struct Keep(bool);
-impl Resource for Keep {}
 
-#[derive(Default)]
+#[derive(Default, Resource)]
 struct Kept(Vec<(ExportId, IncomingCall)>);
-impl Resource for Kept {}
 
 fn on_call(app: &mut App, e: &MethodCallReceived) {
     if app.resource::<Keep>().0 {

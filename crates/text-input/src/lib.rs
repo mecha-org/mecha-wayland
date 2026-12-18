@@ -119,6 +119,7 @@ const SURROUNDING_MAX: usize = 4000;
 /// The seat's text input: the `zwp_text_input_v3` object and the focus
 /// bookkeeping around it. One per app, for whatever seat
 /// `WaylandModule` bound.
+#[derive(Resource)]
 pub struct TextInput {
     input: ZwpTextInputV3,
     /// The surface of ours the compositor's text-input focus is on; an
@@ -132,7 +133,6 @@ pub struct TextInput {
     /// The edit the events since the last `done` have built up.
     pending: Option<InputEdit>,
 }
-impl Resource for TextInput {}
 
 impl TextInput {
     /// The input widget that currently holds the text focus.
@@ -377,6 +377,11 @@ fn cap(text: &str, cursor: usize) -> (String, usize) {
 
 /// The keyboard focus moved off the focused widget: it blurs, through its
 /// own `InputFocus` handler and [`on_focus`].
+// TODO(revisions): waits for any KeyboardFocus write to blur a field that lost focus -> step
+// "owner signals": interactivity owns KeyboardFocus; make its only write path a setter (e.g.
+// `set_keyboard_focus(app, ..)`, replacing `KeyboardFocus::focus`/`blur`) that emits
+// `KeyboardFocusChanged { from, to }`, and listen to that here.
+#[allow(deprecated)]
 fn on_keyboard_focus(app: &mut App, _: &OnChanged<KeyboardFocus>) {
     let Some(focused) = app.resource::<TextInput>().focused else {
         return;

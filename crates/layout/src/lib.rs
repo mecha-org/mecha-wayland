@@ -72,6 +72,9 @@ mod tree;
 
 use std::fmt;
 
+// TODO(revisions): `PostTick` is only imported to schedule `pass` -> frame pipeline on revisions:
+// run `pass` on `window::Frame` and drop this import; the allow goes with it.
+#[allow(deprecated)]
 use app::{App, Component, Module, Moved, NodeId, PostTick, Removed, Resource, Signal, Spawned};
 use geometry::{Insets, Point, Rect, Size};
 use taffy::AvailableSpace;
@@ -300,10 +303,8 @@ impl Component for Scratch {}
 
 /// The roots with a dirty subtree, in the order they were marked.
 /// Deduplicated on push by a linear scan: roots are windows, a handful.
-#[derive(Default)]
+#[derive(Default, Resource)]
 pub(crate) struct DirtyRoots(pub(crate) Vec<NodeId>);
-
-impl Resource for DirtyRoots {}
 
 // ---------------------------------------------------------------------------
 // Signal
@@ -312,12 +313,10 @@ impl Resource for DirtyRoots {}
 /// Layout has run for this tick. Sent once per tick, whatever happened.
 /// `roots` is the roots recomputed this tick, in the order they were
 /// marked dirty; empty when none was.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Signal)]
 pub struct LayoutDone {
     pub roots: Vec<NodeId>,
 }
-
-impl Signal for LayoutDone {}
 
 impl LayoutDone {
     pub fn recomputed(&self) -> bool {
@@ -356,6 +355,11 @@ impl Module for LayoutModule {
 
 /// The `PostTick` system: take the change records, lay out the dirty
 /// roots, signal `LayoutDone`.
+// TODO(revisions): `pass` waits for PostTick and drains
+// take_changed::<LayoutStyle/Measure/LayoutRoot> -> frame pipeline on revisions: run on
+// `window::Frame`, find dirty roots by comparing component revisions with the last pass's; send
+// Resized to nodes whose ComputedLayout moved (step Resized).
+#[allow(deprecated)]
 fn pass(app: &mut App, _: &PostTick) {
     drain(app);
     let roots = take_dirty_roots(app);

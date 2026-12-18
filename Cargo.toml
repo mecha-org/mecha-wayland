@@ -6,6 +6,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+activation.workspace = true
 animation.workspace = true
 app.workspace = true
 config.workspace = true
@@ -57,6 +58,7 @@ members = [
     "crates/theme",
     "crates/text-input",
     "crates/toplevels",
+    "crates/activation",
     "crates/mechanix-widgets",
     "crates/logind",
 ]
@@ -85,6 +87,7 @@ window = { path = "crates/window" }
 theme = { path = "crates/theme" }
 text-input = { path = "crates/text-input" }
 toplevels = { path = "crates/toplevels" }
+activation = { path = "crates/activation" }
 mechanix-widgets = { path = "crates/mechanix-widgets" }
 logind = { path = "crates/logind" }
 chrono = "0.4"

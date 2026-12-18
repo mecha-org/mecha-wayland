@@ -9,6 +9,7 @@ pub use logind;
 pub use mechanix_widgets;
 
 pub mod prelude {
+    pub use activation::prelude::*;
     pub use animation::prelude::*;
     pub use app::prelude::*;
     pub use atlas::prelude::*;

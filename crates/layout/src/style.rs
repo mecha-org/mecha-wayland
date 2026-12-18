@@ -571,8 +571,10 @@ mod tests {
     fn an_invalid_stored_ratio_reads_back_unset_to_taffy() {
         // The field is `pub`, so an invalid value can reach it; the
         // getter is the taffy boundary, where it reads back as unset.
-        let mut s = LayoutStyle::default();
-        s.aspect_ratio = Some(0.0);
+        let mut s = LayoutStyle {
+            aspect_ratio: Some(0.0),
+            ..Default::default()
+        };
         assert_eq!(CoreStyle::aspect_ratio(&s), None);
         s.aspect_ratio = Some(2.0);
         assert_eq!(CoreStyle::aspect_ratio(&s), Some(2.0));

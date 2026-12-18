@@ -263,13 +263,13 @@ impl Drop for Op {
     /// `msg_controllen` once it has taken the real fds, so this only ever
     /// finds something to close when `complete` was never called.
     fn drop(&mut self) {
-        if let Kind::Recv = self.kind {
-            if self.result.is_some() {
-                // SAFETY: `msg_control`/`msg_controllen` are either the
-                // kernel's completed values (not yet consumed) or zeroed
-                // by `complete`, in which case this finds nothing.
-                drop(unsafe { take_fds(&self.msg) });
-            }
+        if let Kind::Recv = self.kind
+            && self.result.is_some()
+        {
+            // SAFETY: `msg_control`/`msg_controllen` are either the
+            // kernel's completed values (not yet consumed) or zeroed
+            // by `complete`, in which case this finds nothing.
+            drop(unsafe { take_fds(&self.msg) });
         }
     }
 }

@@ -339,22 +339,22 @@ pub(crate) fn on_keyboard(app: &mut App, e: &WlKeyboardEvent) {
                 use std::io::{Read, Seek, SeekFrom};
                 let _ = file.seek(SeekFrom::Start(0));
                 let mut buf = vec![0u8; *size as usize];
-                if file.read_exact(&mut buf).is_ok() {
-                    if let Ok(string) = String::from_utf8(buf) {
-                        let ctx = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
-                        if let Some(keymap) = xkb::Keymap::new_from_string(
-                            &ctx,
-                            string,
-                            xkb::KEYMAP_FORMAT_TEXT_V1,
-                            xkb::KEYMAP_COMPILE_NO_FLAGS,
-                        ) {
-                            let state = xkb::State::new(&keymap);
-                            app.resource_mut::<Seat>().xkb = Some(Xkb {
-                                _ctx: ctx,
-                                keymap,
-                                state,
-                            });
-                        }
+                if file.read_exact(&mut buf).is_ok()
+                    && let Ok(string) = String::from_utf8(buf)
+                {
+                    let ctx = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
+                    if let Some(keymap) = xkb::Keymap::new_from_string(
+                        &ctx,
+                        string,
+                        xkb::KEYMAP_FORMAT_TEXT_V1,
+                        xkb::KEYMAP_COMPILE_NO_FLAGS,
+                    ) {
+                        let state = xkb::State::new(&keymap);
+                        app.resource_mut::<Seat>().xkb = Some(Xkb {
+                            _ctx: ctx,
+                            keymap,
+                            state,
+                        });
                     }
                 }
             }
@@ -410,22 +410,22 @@ pub(crate) fn on_keyboard(app: &mut App, e: &WlKeyboardEvent) {
 fn signal_key(app: &mut App, key: u32, state: KeyState) {
     let (meaning, modifiers) = {
         let seat = app.resource::<Seat>();
-        (decode(&seat, key), seat.modifiers)
+        (decode(seat, key), seat.modifiers)
     };
     // Update the xkb state after decoding, so the keysym reported
     // for this event is not affected by the event itself (per
     // xkb docs). Only on press/release — repeats carry no state
     // change.
-    if matches!(state, KeyState::Pressed | KeyState::Released) {
-        if let Some(xkb) = app.resource_mut::<Seat>().xkb.as_mut() {
-            let keycode = xkb::Keycode::new(key + 8);
-            let dir = if state == KeyState::Pressed {
-                xkb::KeyDirection::Down
-            } else {
-                xkb::KeyDirection::Up
-            };
-            xkb.state.update_key(keycode, dir);
-        }
+    if matches!(state, KeyState::Pressed | KeyState::Released)
+        && let Some(xkb) = app.resource_mut::<Seat>().xkb.as_mut()
+    {
+        let keycode = xkb::Keycode::new(key + 8);
+        let dir = if state == KeyState::Pressed {
+            xkb::KeyDirection::Down
+        } else {
+            xkb::KeyDirection::Up
+        };
+        xkb.state.update_key(keycode, dir);
     }
     app.signal(KeyboardInput {
         meaning,

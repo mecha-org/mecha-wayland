@@ -279,7 +279,6 @@ fn split_lends_the_tree_a_column_and_a_resource_together() {
         for id in tree.descendants(tree.root()) {
             layout.get_mut(id).unwrap().0 = tree.ancestors(id).count() as u32;
         }
-        drop(layout);
         data.resource_mut::<Score>().0 = tree.descendants(tree.root()).count() as u32;
         assert_eq!(data.resource::<Score>(), &Score(2));
         assert_eq!(data.component::<Layout>(b), Some(&Layout(2)));
@@ -393,7 +392,6 @@ fn data_queries_resources_beside_the_tree() {
     let parent = tree.parent(a).unwrap();
     let (mut layout, score) = data.query::<(&mut Layout, Res<Score>)>();
     layout.get_mut(parent).unwrap().0 = score.0;
-    drop((layout, score));
     assert_eq!(data.component::<Layout>(parent), Some(&Layout(3)));
 }
 
@@ -482,7 +480,6 @@ fn data_fetches_beside_the_tree() {
     let parent = tree.parent(a).unwrap();
     let (mut layout, score) = data.fetch::<(&mut Layout, Res<Score>)>(parent);
     layout.0 = score.0;
-    drop((layout, score));
     assert_eq!(data.component::<Layout>(parent), Some(&Layout(1)));
 }
 

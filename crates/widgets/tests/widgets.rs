@@ -46,7 +46,8 @@ impl Event for Poke {}
 /// type is fixed inside each test's own closure, so one concrete
 /// `Controller` covers `Div`, `Text`, `Icon` and `Image` alike.
 struct Controller;
-struct ControllerBuilder(Box<dyn FnMut(&mut Context<'_, Controller>)>);
+type Act = Box<dyn FnMut(&mut Context<'_, Controller>)>;
+struct ControllerBuilder(Act);
 impl Build for ControllerBuilder {
     type Widget = Controller;
 }
@@ -544,7 +545,8 @@ fn an_ellipsis_text_refits_as_set_text_and_set_size_grow_and_shrink_it() {
     app.tick();
 
     // Runs one setter on the label through a real dispatch, then ticks.
-    let act = |app: &mut App, f: Box<dyn FnMut(&mut Context<'_, Text>)>| {
+    type Act = Box<dyn FnMut(&mut Context<'_, Text>)>;
+    let act = |app: &mut App, f: Act| {
         let mut f = f;
         let controller = app.spawn(
             app.root(),

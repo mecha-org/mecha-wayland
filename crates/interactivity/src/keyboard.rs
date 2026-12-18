@@ -41,7 +41,7 @@ pub enum KeyState {
 /// (`presentation`) from the raw keymap. Protocol- and xkb-agnostic:
 /// `presentation` maps xkb keysyms to these variants, so `interactivity`
 /// and its consumers never touch xkb directly.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum KeyMeaning {
     /// Printable text to insert at the cursor. Suppressed when control
     /// modifiers (Ctrl/Alt/Logo) are active — those keys produce
@@ -57,13 +57,8 @@ pub enum KeyMeaning {
     Enter,
     /// No semantic meaning assigned (modifier keys, function keys,
     /// shortcuts, etc.). Consumers ignore it.
+    #[default]
     None,
-}
-
-impl Default for KeyMeaning {
-    fn default() -> Self {
-        Self::None
-    }
 }
 
 /// The modifier set in effect. The bit layout passed to [`Modifiers::from_bits`]

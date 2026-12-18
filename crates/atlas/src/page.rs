@@ -121,7 +121,7 @@ impl Page {
         for (i, s) in self.shelves.iter().enumerate() {
             if s.height >= h && s.x + w <= PAGE {
                 let waste = s.height - h;
-                if best.map_or(true, |(_, b)| waste < b) {
+                if best.is_none_or(|(_, b)| waste < b) {
                     best = Some((i, waste));
                 }
             }

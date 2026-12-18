@@ -131,6 +131,8 @@ pub(crate) fn hand_down(
 /// are cut to the clip. A `Viewport` adds its scroll to the shift its
 /// descendants get and, with `clip`, cuts their clip to its padding box.
 /// Returns how many nodes were visited.
+// One caller, and each argument is a distinct input of the walk.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn walk(
     tree: Tree<'_>,
     layouts: &Comps<'_, Layout>,

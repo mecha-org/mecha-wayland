@@ -70,6 +70,8 @@ pub struct Clock {
 }
 
 impl Clock {
+    // Widgets start from `Widget::new(..)`, which hands back their builder.
+    #[allow(clippy::new_ret_no_self)]
     #[inline]
     pub fn new(format: impl Into<String>) -> ClockBuilder {
         ClockBuilder::new(format)
@@ -365,7 +367,8 @@ mod tests {
         impl app::Event for Poke {}
 
         struct Controller;
-        struct ControllerBuilder(Box<dyn FnMut(&mut Context<'_, Controller>)>);
+        type Act = Box<dyn FnMut(&mut Context<'_, Controller>)>;
+        struct ControllerBuilder(Act);
         impl Build for ControllerBuilder {
             type Widget = Controller;
         }
@@ -406,7 +409,8 @@ mod tests {
         impl app::Event for Poke {}
 
         struct Controller;
-        struct ControllerBuilder(Box<dyn FnMut(&mut Context<'_, Controller>)>);
+        type Act = Box<dyn FnMut(&mut Context<'_, Controller>)>;
+        struct ControllerBuilder(Act);
         impl Build for ControllerBuilder {
             type Widget = Controller;
         }

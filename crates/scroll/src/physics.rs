@@ -479,7 +479,7 @@ mod tests {
         let to = drag(&t, max, 100.0, range(max), VIEWPORT);
         assert!(to > max && to <= max + 52.0, "{to}");
         let to = drag(&t, 0.0, -100.0, range(max), VIEWPORT);
-        assert!(to < 0.0 && to >= -52.0, "{to}");
+        assert!((-52.0..0.0).contains(&to), "{to}");
         // Only the part beyond the end resists.
         let to = drag(&t, max - 50.0, 100.0, range(max), VIEWPORT);
         assert!(to > max && to <= max + 26.0, "{to}");

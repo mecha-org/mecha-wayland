@@ -253,7 +253,12 @@ fn scrim_channels(color: Option<Color>) -> Option<(u32, u32, u32, u32)> {
     if a == 0 {
         return None;
     }
-    Some((scrim_channel(c.r), scrim_channel(c.g), scrim_channel(c.b), a))
+    Some((
+        scrim_channel(c.r),
+        scrim_channel(c.g),
+        scrim_channel(c.b),
+        a,
+    ))
 }
 
 /// A layer window's `mx_shell_surface_v1`: its role, and the way
@@ -1404,7 +1409,7 @@ fn on_frame_requested(app: &mut App, r: &FrameRequested) {
 /// samples it.
 fn on_atlas_changed(app: &mut App, _: &OnChanged<Atlas>) {
     let (mut surfaces, atlas) = app.query::<(ResMut<Surfaces>, Res<Atlas>)>();
-    surfaces.device.upload(&atlas);
+    surfaces.device.upload(atlas);
 }
 
 /// The atlas rasterizes at the largest scale any live window reports
@@ -1539,7 +1544,7 @@ fn on_frame(app: &mut App, f: &Frame) {
         entry.wanting = true;
         return;
     }
-    s.device.upload(&atlas);
+    s.device.upload(atlas);
     if let Some((sh, j)) = shifted {
         s.device.shift(
             &slots.slots[j].target,

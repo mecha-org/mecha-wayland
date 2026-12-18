@@ -248,7 +248,6 @@ mod tests {
         rs.init::<Count>();
         let guard = rs.get_mut::<Count>();
         assert_eq!(guard.0, 0);
-        drop(guard);
         assert!(!rs.take_changed::<Count>(), "a read does not flag");
         rs.get_mut::<Count>().0 = 1;
         assert!(rs.take_changed::<Count>());

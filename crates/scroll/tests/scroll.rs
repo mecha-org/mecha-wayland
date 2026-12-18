@@ -170,7 +170,6 @@ impl Fixture {
         }
         let mut clock = self.app.resource_mut::<ScrollClock>();
         clock.now = clock.now.map(|now| now + FRAME);
-        drop(clock);
         for w in requests {
             self.app.signal(Frame(w));
         }

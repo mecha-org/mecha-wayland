@@ -2,9 +2,7 @@ use crate::color::{ColorSource, IntoColorSource};
 use crate::text::{Text, TextContextExt, text};
 use app::{Build, Context, Event, Handle, Spawner, Widget};
 use geometry::{Insets, Rect};
-use interactivity::{
-    Clicked, ContactId, ContextClaim, Press, PressCancelled, PressMoved, Release,
-};
+use interactivity::{Clicked, ContactId, ContextClaim, Press, PressCancelled, PressMoved, Release};
 use layout::{Align, ComputedLayout, Justify, LayoutStyle, StyleContext, Val, auto, percent, px};
 use paint::{Paint, Quad};
 use scroll::VelocityTracker;

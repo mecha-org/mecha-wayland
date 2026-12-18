@@ -183,6 +183,5 @@ fn advance(app: &mut App, window: app::NodeId, now: Instant) {
             transition.0 = None;
         }
     }
-    drop((membership, paints, transitions));
     app.take_changed::<PaintTransition>().for_each(drop);
 }

@@ -14,8 +14,12 @@ fmt-check:
 test:
     cargo test --workspace
 
-# What must pass before a commit: formatting, then tests.
-check: fmt-check test
+# Fail on any clippy warning.
+clippy:
+    cargo clippy --workspace --all-targets --all-features -- -D warnings
+
+# What must pass before a commit: formatting, clippy, then tests.
+check: fmt-check clippy test
 
 # Install the git pre-commit hook.
 setup:

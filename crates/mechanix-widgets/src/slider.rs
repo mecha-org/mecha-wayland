@@ -2122,8 +2122,8 @@ mod tests {
         assert_eq!(me.value(), 3.0, "the value stays where it was dropped");
         // Every tick shows again, rounded, including the ones that were
         // hidden (a transparent quad is stored as `Paint::None`, radius lost).
-        for i in 0..me.ticks.len() {
-            match app.component::<paint::Paint>(me.ticks[i]) {
+        for (i, &tick) in me.ticks.iter().enumerate() {
+            match app.component::<paint::Paint>(tick) {
                 Some(paint::Paint::Quad(q)) => {
                     assert_eq!(
                         q.radii,

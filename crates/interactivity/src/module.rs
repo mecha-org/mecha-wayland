@@ -244,7 +244,7 @@ fn on_released(app: &mut App, input: &ContactInput) {
         // The innermost listener handles the click; its ancestors don't.
         app.emit_first(
             Clicked {
-                contact: input.contact,
+                contact: Some(input.contact),
                 position: input.position,
             },
             &captured[..],

@@ -3,8 +3,6 @@
 
 use app::{Component, NodeId};
 
-use crate::intent::NavDirection;
-
 /// A node with `NavItem(true)` can have the navigation focus. Not the same
 /// as `interactivity::Focusable`, which is about where typing goes.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -12,6 +10,8 @@ pub struct NavItem(pub bool);
 impl Component for NavItem {}
 
 /// How the focus moves among the items and groups nearest under a node.
+/// Moves go by where the members were laid out, not by their order in the
+/// tree, so wrapping, reversed and absolute layouts need nothing said.
 /// None by default. On a node that is also a [`NavItem`], the group wins.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct NavGroup(pub(crate) Option<Group>);
@@ -47,24 +47,20 @@ pub enum NavEntry {
 }
 
 impl NavGroup {
-    /// Members side by side: Left and Right move.
+    /// Members side by side, in one line: Left and Right move.
     pub const fn row() -> Self {
         Self(Some(Group::new(Arrangement::Row)))
     }
 
-    /// Members one above the other: Up and Down move.
+    /// Members one above the other, in one line: Up and Down move.
     pub const fn column() -> Self {
         Self(Some(Group::new(Arrangement::Column)))
     }
 
-    /// Members filling rows of `columns`, in order.
-    ///
-    /// # Panics
-    ///
-    /// If `columns` is zero.
-    pub const fn grid(columns: usize) -> Self {
-        assert!(columns > 0, "a grid has at least one column");
-        Self(Some(Group::new(Arrangement::Grid { columns })))
+    /// Members in rows, wrapped or placed: Left and Right stay in the row,
+    /// Up and Down go to the nearest in the next one.
+    pub const fn grid() -> Self {
+        Self(Some(Group::new(Arrangement::Grid)))
     }
 
     /// Members anywhere: a move goes to the nearest box that way.
@@ -92,71 +88,12 @@ impl NavGroup {
 pub(crate) struct Remembered(pub(crate) Option<NodeId>);
 impl Component for Remembered {}
 
+/// Which moves a group answers. Where they lead is up to the members'
+/// boxes; see `geometric::toward`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Arrangement {
     Row,
     Column,
-    Grid { columns: usize },
+    Grid,
     Geometric,
-}
-
-impl Arrangement {
-    /// The member `direction` of member `i` among `len`, by order alone.
-    /// Always `None` for `Geometric`, which goes by boxes instead.
-    pub(crate) fn step(self, i: usize, len: usize, direction: NavDirection) -> Option<usize> {
-        use NavDirection::{Down, Left, Right, Up};
-        let next = (i + 1 < len).then_some(i + 1);
-        match (self, direction) {
-            (Self::Row, Left) | (Self::Column, Up) => i.checked_sub(1),
-            (Self::Row, Right) | (Self::Column, Down) => next,
-            (Self::Grid { columns }, Left) => (!i.is_multiple_of(columns)).then(|| i - 1),
-            (Self::Grid { columns }, Right) => next.filter(|n| !n.is_multiple_of(columns)),
-            (Self::Grid { columns }, Up) => i.checked_sub(columns),
-            (Self::Grid { columns }, Down) => {
-                // A short last row is reached from above its gap too.
-                let last = len.checked_sub(1)?;
-                (i / columns < last / columns).then(|| (i + columns).min(last))
-            }
-            (Self::Row | Self::Column | Self::Geometric, _) => None,
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use NavDirection::{Down, Left, Right, Up};
-
-    #[test]
-    fn rows_and_columns_step_along_themselves_only() {
-        assert_eq!(Arrangement::Row.step(1, 3, Left), Some(0));
-        assert_eq!(Arrangement::Row.step(1, 3, Right), Some(2));
-        assert_eq!(Arrangement::Row.step(0, 3, Left), None);
-        assert_eq!(Arrangement::Row.step(2, 3, Right), None);
-        assert_eq!(Arrangement::Row.step(1, 3, Down), None);
-        assert_eq!(Arrangement::Column.step(1, 3, Up), Some(0));
-        assert_eq!(Arrangement::Column.step(2, 3, Down), None);
-        assert_eq!(Arrangement::Column.step(1, 3, Right), None);
-    }
-
-    #[test]
-    fn a_grid_stops_at_its_edges_and_reaches_a_short_last_row() {
-        // 0 1 2
-        // 3 4
-        let step = |i, direction| Arrangement::Grid { columns: 3 }.step(i, 5, direction);
-        assert_eq!(step(2, Right), None);
-        assert_eq!(step(3, Left), None);
-        assert_eq!(step(4, Right), None);
-        assert_eq!(step(1, Down), Some(4));
-        assert_eq!(step(2, Down), Some(4), "nothing below it, but a row there");
-        assert_eq!(step(4, Down), None);
-        assert_eq!(step(4, Up), Some(1));
-        assert_eq!(step(1, Up), None);
-    }
-
-    #[test]
-    #[should_panic(expected = "at least one column")]
-    fn a_grid_of_no_columns_panics() {
-        NavGroup::grid(0);
-    }
 }

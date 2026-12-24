@@ -1,7 +1,10 @@
 //! Choosing a member by where its box is.
 
+use std::cmp::Ordering;
+
 use geometry::{Point, Rect};
 
+use crate::group::Arrangement;
 use crate::intent::NavDirection;
 
 pub(crate) fn center(r: Rect) -> Point {
@@ -39,11 +42,19 @@ fn offset(a: (f32, f32), b: (f32, f32)) -> f32 {
     ((a.0 + a.1) - (b.0 + b.1)).abs() / 2.0
 }
 
+/// Whether two spans share more than an edge.
+fn overlap(a: (f32, f32), b: (f32, f32)) -> bool {
+    a.0 < b.1 && b.0 < a.1
+}
+
 /// The index of the lowest score, the first of equals. Compared by the
-/// first number, then the second.
-fn lowest(scores: impl Iterator<Item = (usize, (f32, f32))>) -> Option<usize> {
+/// first number, then the next.
+fn lowest<const N: usize>(scores: impl Iterator<Item = (usize, [f32; N])>) -> Option<usize> {
     scores
-        .min_by(|(_, a), (_, b)| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)))
+        .min_by(|(_, a), (_, b)| {
+            let mut pairs = a.iter().zip(b).map(|(a, b)| a.total_cmp(b));
+            pairs.find(|o| o.is_ne()).unwrap_or(Ordering::Equal)
+        })
         .map(|(i, _)| i)
 }
 
@@ -51,24 +62,48 @@ fn lowest(scores: impl Iterator<Item = (usize, (f32, f32))>) -> Option<usize> {
 /// with `aim`: the focused item, where `from` is it or the group it is
 /// leaving.
 ///
-/// A candidate reaches further that way at both edges. One off to the side
-/// that also overlaps `from` along the direction is beside it, not that
-/// way.
+/// A candidate reaches further that way at both edges. Then, by
+/// `arrangement`:
+/// - a row or a column only goes along itself, to the next box however the
+///   boxes are aligned;
+/// - a grid's sideways moves only go to boxes level with `from`;
+/// - otherwise one off to the side that also overlaps `from` along the
+///   direction is beside it, not that way.
 pub(crate) fn toward(
+    arrangement: Arrangement,
     direction: NavDirection,
     from: Rect,
     aim: Rect,
     boxes: &[Rect],
 ) -> Option<usize> {
+    let sideways = matches!(direction, NavDirection::Left | NavDirection::Right);
+    let in_line = match arrangement {
+        Arrangement::Row if sideways => true,
+        Arrangement::Column if !sideways => true,
+        Arrangement::Row | Arrangement::Column => return None,
+        Arrangement::Grid | Arrangement::Geometric => false,
+    };
     let from = Extent::new(from, direction);
     let aim = Extent::new(aim, direction);
     lowest(boxes.iter().enumerate().filter_map(|(i, &r)| {
         let to = Extent::new(r, direction);
-        let further = to.along.0 > from.along.0 && to.along.1 > from.along.1;
-        let beside = to.along.0 < from.along.1 && gap(from.across, to.across) > 0.0;
+        if to.along.0 <= from.along.0 || to.along.1 <= from.along.1 {
+            return None;
+        }
+        let ahead = gap(from.along, to.along);
+        // Boxes that overlap are told apart by their middles.
+        let middles = offset(from.along, to.along);
+        if in_line {
+            return Some((i, [ahead, middles, 0.0]));
+        }
+        let level = overlap(from.across, to.across);
+        let must_be_level = arrangement == Arrangement::Grid && sideways;
+        if !level && (must_be_level || overlap(from.along, to.along)) {
+            return None;
+        }
         // A step to the side costs double: a move should look straight.
-        let distance = gap(from.along, to.along) + 2.0 * gap(aim.across, to.across);
-        (further && !beside).then_some((i, (distance, offset(aim.across, to.across))))
+        let distance = ahead + 2.0 * gap(aim.across, to.across);
+        Some((i, [distance, offset(aim.across, to.across), middles]))
     }))
 }
 
@@ -80,7 +115,7 @@ pub(crate) fn nearest(from: Rect, boxes: &[Rect]) -> Option<usize> {
         let to = of(r);
         let gaps = gap(from.along, to.along).hypot(gap(from.across, to.across));
         let offsets = offset(from.along, to.along).hypot(offset(from.across, to.across));
-        (i, (gaps, offsets))
+        (i, [gaps, offsets])
     }))
 }
 
@@ -90,7 +125,7 @@ mod tests {
     use NavDirection::{Down, Left, Right, Up};
 
     fn go(direction: NavDirection, from: Rect, boxes: &[Rect]) -> Option<usize> {
-        toward(direction, from, from, boxes)
+        toward(Arrangement::Geometric, direction, from, from, boxes)
     }
 
     #[test]
@@ -136,7 +171,55 @@ mod tests {
             Rect::new(110.0, 0.0, 50.0, 50.0),
             Rect::new(110.0, 200.0, 50.0, 50.0),
         ];
-        assert_eq!(toward(Right, group, item, &boxes), Some(1));
+        assert_eq!(
+            toward(Arrangement::Geometric, Right, group, item, &boxes),
+            Some(1)
+        );
+    }
+
+    /// `n` 50×50 boxes in rows of `columns`, `gap` apart.
+    fn tiles(n: usize, columns: usize, gap: f32) -> Vec<Rect> {
+        let at = |k: usize| k as f32 * (50.0 + gap);
+        (0..n)
+            .map(|i| Rect::new(at(i % columns), at(i / columns), 50.0, 50.0))
+            .collect()
+    }
+
+    #[test]
+    fn a_grid_stops_at_its_edges_and_reaches_a_short_last_row() {
+        // 0 1 2
+        // 3 4
+        for gap in [0.0, 8.0] {
+            let boxes = tiles(5, 3, gap);
+            let step = |i: usize, d| toward(Arrangement::Grid, d, boxes[i], boxes[i], &boxes);
+            assert_eq!(step(0, Right), Some(1));
+            assert_eq!(step(2, Right), None);
+            assert_eq!(step(3, Left), None);
+            assert_eq!(step(4, Right), None, "2 is right of it, a row up");
+            assert_eq!(step(1, Down), Some(4));
+            assert_eq!(step(2, Down), Some(4), "nothing below it, but a row there");
+            assert_eq!(step(4, Down), None);
+            assert_eq!(step(4, Up), Some(1));
+            assert_eq!(step(1, Up), None);
+        }
+    }
+
+    #[test]
+    fn a_row_takes_the_next_box_and_only_goes_sideways() {
+        // Overlapping like fanned cards, unevenly aligned.
+        let boxes = [
+            Rect::new(0.0, 0.0, 100.0, 50.0),
+            Rect::new(40.0, 60.0, 100.0, 50.0),
+            Rect::new(80.0, 0.0, 100.0, 50.0),
+        ];
+        let step = |i: usize, d| toward(Arrangement::Row, d, boxes[i], boxes[i], &boxes);
+        assert_eq!(step(0, Right), Some(1));
+        assert_eq!(step(1, Right), Some(2));
+        assert_eq!(step(2, Left), Some(1));
+        assert_eq!(step(0, Down), None);
+        let step = |i: usize, d| toward(Arrangement::Column, d, boxes[i], boxes[i], &boxes);
+        assert_eq!(step(0, Down), Some(1));
+        assert_eq!(step(0, Right), None);
     }
 
     #[test]

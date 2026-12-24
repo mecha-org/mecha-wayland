@@ -1,12 +1,12 @@
 //! What the user asked for, whatever they asked with, and doing it.
 
 use app::{App, Event, NodeId, Signal};
-use interactivity::{Clicked, ContactId, KeyboardWindow};
+use interactivity::{Clicked, KeyboardWindow};
 
 use crate::field;
 use crate::focus::{NavFocus, place, present, settle};
 use crate::geometric::{center, toward};
-use crate::group::{Arrangement, Remembered};
+use crate::group::Remembered;
 use crate::ring;
 use crate::tree;
 
@@ -107,12 +107,9 @@ fn neighbour(app: &App, window: NodeId, direction: NavDirection) -> Option<NodeI
     let mut from = spot.rect;
     for step in &spot.trail {
         let members = tree::members(app, step.group);
-        let next = match tree::group_or_geometric(app, step.group).arrangement {
-            Arrangement::Geometric => {
-                toward(direction, from, spot.rect, &tree::boxes(app, &members))
-            }
-            ordered => ordered.step(step.index, members.len(), direction),
-        };
+        let arrangement = tree::group_or_geometric(app, step.group).arrangement;
+        let boxes = tree::boxes(app, &members);
+        let next = toward(arrangement, direction, from, spot.rect, &boxes);
         if let Some(next) = next {
             return tree::resolve(app, members[next], Some(spot.rect));
         }
@@ -158,7 +155,7 @@ fn activate(app: &mut App, item: NodeId) {
     let position = center(tree::on_screen(app, item));
     app.emit(
         Clicked {
-            contact: ContactId::Mouse,
+            contact: None,
             position,
         },
         item,

@@ -8,7 +8,6 @@
 use mecha_wayland::prelude::*;
 
 const TILES: usize = 40;
-const COLUMNS: usize = 5;
 
 const TEXT: Color = Color::rgb(0.92, 0.92, 0.95);
 const TILE: Color = Color::rgb(0.2, 0.2, 0.24);
@@ -62,7 +61,11 @@ impl Widget for Demo {
         s.on::<Clicked>(open, |ctx, _| open_dialog(ctx));
 
         let field = input(b.font)
-            .style(LayoutStyle::default().size(percent(100.0), px(32.0)))
+            .style(
+                LayoutStyle::default()
+                    .size(percent(100.0), px(32.0))
+                    .padding_all(px(6.0)),
+            )
             .color(TEXT);
         s.spawn_with(window, field, (NavItem(true),));
 
@@ -71,8 +74,9 @@ impl Widget for Demo {
             window,
             scrollable().style(LayoutStyle::default().block().grow(1.0).min_height(px(0.0))),
         );
+        // Wraps to the window: the group goes by the rows that makes.
         let grid = LayoutStyle::default().row().wrap().gap(px(8.0));
-        let grid = s.spawn_with(list, div().style(grid), (NavGroup::grid(COLUMNS),));
+        let grid = s.spawn_with(list, div().style(grid), (NavGroup::grid(),));
         for i in 1..=TILES {
             let tile = div()
                 .style(LayoutStyle::default().center().size(px(68.0), px(68.0)))

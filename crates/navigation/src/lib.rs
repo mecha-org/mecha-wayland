@@ -13,6 +13,8 @@
 //!   under it. A window without one is a geometric group. A
 //!   [`NavIntent::Move`] goes to the neighbour in the innermost group that
 //!   has one that way, so what a group can't answer its parent does.
+//! - Moves go by where the members were laid out. Their order in the tree
+//!   only decides what is first, and the order of the groups.
 //! - Each group remembers which of its members last had the focus, and by
 //!   default gets it back there; [`NavEntry`] says otherwise.
 //! - While a [`NavGroup::modal`] group has items, the focus stays inside
@@ -32,9 +34,8 @@
 //! # What an intent does
 //!
 //! - [`NavIntent::Activate`] emits `interactivity::Clicked` at the item,
-//!   and at nothing else. The click has the centre of the item for a
-//!   position and the mouse for a contact, though `Contacts` knows of no
-//!   press.
+//!   and at nothing else. The click has no contact, and the centre of
+//!   the item for a position.
 //! - [`NavIntent::Back`] and [`NavIntent::Menu`] emit [`NavBack`] and
 //!   [`NavMenu`] at the nearest listener from the item up to the window.
 //!   With none, `Back` signals [`BackUnhandled`].

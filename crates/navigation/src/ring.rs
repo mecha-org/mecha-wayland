@@ -70,7 +70,11 @@ pub(crate) fn sync(app: &mut App) {
     if let (Some(item), Some(ring)) = (item, ring) {
         let FocusRing { color, width } = *app.resource::<FocusRing>();
         let radii = corners(app, item);
-        let quad = Quad::default().radii(radii).border(width, color);
+        // Blended, not opaque: the item shows through the middle.
+        let quad = Quad::default()
+            .radii(radii)
+            .border(width, color)
+            .opaque(false);
         if let Some(mut paint) = app.component_mut::<Paint>(ring) {
             *paint = Paint::Quad(quad);
         }

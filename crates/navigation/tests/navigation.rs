@@ -245,6 +245,31 @@ fn a_group_passes_on_a_move_it_cannot_make() {
 }
 
 #[test]
+fn a_wrapping_grid_goes_by_the_columns_it_was_laid_out_in() {
+    let mut f = fixture();
+    let style = LayoutStyle::default().row().wrap().width(px(250.0));
+    let grid = f.group(f.win, style, NavGroup::grid());
+    let items = f.items(grid, 12);
+    f.show(items[0]);
+    assert_eq!(f.go(Down), Some(items[5]));
+    f.go(Up);
+    f.app.component_mut::<LayoutStyle>(grid).unwrap().width = px(300.0);
+    f.app.tick();
+    assert_eq!(f.go(Down), Some(items[6]), "wider now");
+}
+
+#[test]
+fn a_reversed_row_goes_the_way_it_looks() {
+    let mut f = fixture();
+    let style = LayoutStyle::default().row_reverse().height(px(50.0));
+    let row = f.group(f.win, style, NavGroup::row());
+    let items = f.items(row, 3);
+    f.show(items[0]);
+    assert_eq!(f.go(Right), Some(items[0]), "at the right edge");
+    assert_eq!(f.go(Left), Some(items[1]));
+}
+
+#[test]
 fn entry_rules_choose_the_member() {
     let mut f = fixture();
     let (_, top) = f.row(3);
@@ -447,6 +472,7 @@ fn the_ring_fills_the_item_with_its_corners_and_takes_no_presses() {
         panic!("a ring is a quad");
     };
     assert_eq!(quad.radii, Corners::all(8.0));
+    assert!(!quad.is_opaque, "or it would hide what it surrounds");
     assert_eq!(quad.border, Insets::all(3.0));
     assert_eq!(quad.border_color, Color::rgb(1.0, 0.0, 0.0));
 }

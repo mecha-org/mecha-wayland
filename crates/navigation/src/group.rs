@@ -42,6 +42,8 @@ pub enum NavEntry {
     Remembered,
     /// The first.
     First,
+    /// The last: where a header ends in its main button.
+    Last,
     /// The one nearest to where the focus came from.
     Nearest,
 }

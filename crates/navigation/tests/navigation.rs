@@ -278,6 +278,8 @@ fn entry_rules_choose_the_member() {
     let firsts = f.items(first, 3);
     let near = f.group(f.win, style(), NavGroup::row().entry(NavEntry::Nearest));
     let nears = f.items(near, 3);
+    let last = f.group(f.win, style(), NavGroup::row().entry(NavEntry::Last));
+    let lasts = f.items(last, 3);
     f.show(top[2]);
     assert_eq!(f.go(Down), Some(firsts[0]));
     assert_eq!(f.go(Right), Some(firsts[1]));
@@ -285,6 +287,7 @@ fn entry_rules_choose_the_member() {
     assert_eq!(f.go(Right), Some(nears[2]));
     assert_eq!(f.go(Up), Some(firsts[0]), "first every time");
     assert_eq!(f.go(Down), Some(nears[0]), "nearest every time");
+    assert_eq!(f.go(Down), Some(lasts[2]));
 }
 
 #[test]

@@ -137,11 +137,13 @@ pub(crate) fn enter(app: &App, group: NodeId, from: Option<Rect>) -> Option<Node
     };
     let closest = |from| nearest(from, &boxes(app, &members)).map(|i| members[i]);
     let first = members.first().copied();
+    let last = members.last().copied();
     let member = match (from, group_or_geometric(app, group).entry) {
         (None, _) => remembered().or(first),
         (Some(from), NavEntry::Remembered) => remembered().or_else(|| closest(from)),
         (Some(from), NavEntry::Nearest) => closest(from),
         (Some(_), NavEntry::First) => first,
+        (Some(_), NavEntry::Last) => last,
     }?;
     resolve(app, member, from)
 }

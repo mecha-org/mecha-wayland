@@ -2,7 +2,7 @@
 //! from `zwp_linux_dmabuf_v1`, whether the compositor holds it, and
 //! when it was last drawn. Made and torn down through the device.
 
-use gles::{Device, Target};
+use crate::backend::{Device, Target};
 use wayland::prelude::*;
 
 use crate::BUFFERS;

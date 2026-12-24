@@ -29,7 +29,11 @@ impl PageBo {
             stride: self.stride,
             width: self.side,
             height: self.side,
-            format: if self.bpp == 1 { DE_FORMAT_A8 } else { DE_FORMAT_A8R8G8B8 },
+            format: if self.bpp == 1 {
+                DE_FORMAT_A8
+            } else {
+                DE_FORMAT_A8R8G8B8
+            },
             tiling: Tiling::Linear,
             has_alpha: true,
             u: None,
@@ -93,7 +97,13 @@ impl Pages {
             let side = page.size();
             let stride = (side * bpp).next_multiple_of(64);
             let bo = Arc::new(Bo::new(dev, stride * side)?);
-            let p = PageBo { bo, class: page.class(), side, stride, bpp };
+            let p = PageBo {
+                bo,
+                class: page.class(),
+                side,
+                stride,
+                bpp,
+            };
             p.write(page, None)?;
             self.calls += 1;
             fresh.push(page.id());
@@ -134,8 +144,13 @@ impl Pages {
 
 /// RGBA bytes to the BGRA bytes of `DE_FORMAT_A8R8G8B8` (little-endian ARGB).
 pub fn rgba_to_bgra(src: &[u8], dst: &mut [u8]) {
-    for (s, d) in src.chunks_exact(4).zip(dst.chunks_exact_mut(4)) {
-        d.copy_from_slice(&[s[2], s[1], s[0], s[3]]);
+    for (s, d) in src
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(dst.as_chunks_mut::<4>().0)
+    {
+        *d = [s[2], s[1], s[0], s[3]];
     }
 }
 

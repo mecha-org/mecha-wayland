@@ -26,7 +26,13 @@ impl Surf {
     fn new(dev: &Device, w: u32, h: u32, bpp: u32, format: u32) -> Surf {
         let stride = (w * bpp).next_multiple_of(64);
         let bo = Arc::new(Bo::new(dev, stride * h).expect("bo"));
-        Surf { bo, w, h, bpp, format }
+        Surf {
+            bo,
+            w,
+            h,
+            bpp,
+            format,
+        }
     }
     fn stride(&self) -> u32 {
         (self.w * self.bpp).next_multiple_of(64)
@@ -53,7 +59,8 @@ impl Surf {
     }
     fn read(&self) -> Vec<u8> {
         self.bo.cpu_prep(PREP_READ).unwrap();
-        let s = unsafe { std::slice::from_raw_parts(self.bo.map(), self.bo.size() as usize) }.to_vec();
+        let s =
+            unsafe { std::slice::from_raw_parts(self.bo.map(), self.bo.size() as usize) }.to_vec();
         self.bo.cpu_fini();
         s
     }
@@ -71,7 +78,9 @@ fn argb_u32(a: u8, r: u8, g: u8, b: u8) -> u32 {
 /// Expected output channel, GLES rounding.
 fn expect(c_pm: f32, ca: f32, m: u8, d: u8) -> u8 {
     let a = ca * m as f32 / 255.0;
-    (255.0 * c_pm * (m as f32 / 255.0) + d as f32 * (1.0 - a)).round().clamp(0.0, 255.0) as u8
+    (255.0 * c_pm * (m as f32 / 255.0) + d as f32 * (1.0 - a))
+        .round()
+        .clamp(0.0, 255.0) as u8
 }
 
 type Recipe = (&'static str, fn([f32; 4]) -> BlendRegs);
@@ -106,18 +115,22 @@ fn recipes() -> Vec<Recipe> {
             modes: VIVS_DE_ALPHA_MODES_GLOBAL_SRC_ALPHA_MODE_SCALED | OVER,
             multiply: VIVS_DE_COLOR_MULTIPLY_MODES_SRC_GLOBAL_PREMULTIPLY_COLOR,
         }),
-        ("straight global, scaled, srcPM+globalCOLOR", |c| BlendRegs {
-            control: ON,
-            global: straight(c),
-            modes: VIVS_DE_ALPHA_MODES_GLOBAL_SRC_ALPHA_MODE_SCALED | OVER,
-            multiply: VIVS_DE_COLOR_MULTIPLY_MODES_SRC_PREMULTIPLY_ENABLE
-                | VIVS_DE_COLOR_MULTIPLY_MODES_SRC_GLOBAL_PREMULTIPLY_COLOR,
+        ("straight global, scaled, srcPM+globalCOLOR", |c| {
+            BlendRegs {
+                control: ON,
+                global: straight(c),
+                modes: VIVS_DE_ALPHA_MODES_GLOBAL_SRC_ALPHA_MODE_SCALED | OVER,
+                multiply: VIVS_DE_COLOR_MULTIPLY_MODES_SRC_PREMULTIPLY_ENABLE
+                    | VIVS_DE_COLOR_MULTIPLY_MODES_SRC_GLOBAL_PREMULTIPLY_COLOR,
+            }
         }),
-        ("straight global, scaled, globalCOLOR, src NORMAL", |c| BlendRegs {
-            control: ON,
-            global: straight(c),
-            modes: VIVS_DE_ALPHA_MODES_GLOBAL_SRC_ALPHA_MODE_SCALED | OVER_NORMAL,
-            multiply: VIVS_DE_COLOR_MULTIPLY_MODES_SRC_GLOBAL_PREMULTIPLY_COLOR,
+        ("straight global, scaled, globalCOLOR, src NORMAL", |c| {
+            BlendRegs {
+                control: ON,
+                global: straight(c),
+                modes: VIVS_DE_ALPHA_MODES_GLOBAL_SRC_ALPHA_MODE_SCALED | OVER_NORMAL,
+                multiply: VIVS_DE_COLOR_MULTIPLY_MODES_SRC_GLOBAL_PREMULTIPLY_COLOR,
+            }
         }),
         ("pm global, scaled, srcPM only", |c| BlendRegs {
             control: ON,
@@ -142,7 +155,12 @@ fn clear(c: &mut CmdBuf, d: &Surf, argb: u32) {
 
 fn main() {
     let core = find_2d_device().expect("probe").expect("no 2D core");
-    println!("2D core {:#x} rev {:#x} at {}", core.model, core.revision, core.path.display());
+    println!(
+        "2D core {:#x} rev {:#x} at {}",
+        core.model,
+        core.revision,
+        core.path.display()
+    );
     let mut dev = Device::new(core.fd).expect("device");
 
     // A8 ramp: row 0 is m = x.
@@ -159,7 +177,10 @@ fn main() {
     dev.submit_wait(&c).expect("submit");
     let out = dst.read();
     for m in [0u32, 1, 64, 128, 254, 255] {
-        println!("EXPAND m={m:3} -> argb {:?}", Surf::argb(&out, dst.stride(), m, 0));
+        println!(
+            "EXPAND m={m:3} -> argb {:?}",
+            Surf::argb(&out, dst.stride(), m, 0)
+        );
     }
 
     // 2. Recipes against the GLES formula.
@@ -203,7 +224,10 @@ fn main() {
             .filter(|(_, n)| **n > 0)
             .map(|(e, n)| format!("{e}:{n}"))
             .collect();
-        println!("RECIPE {ri} [{name}]: max err {worst}, hist {}", nz.join(" "));
+        println!(
+            "RECIPE {ri} [{name}]: max err {worst}, hist {}",
+            nz.join(" ")
+        );
         if best.is_none_or(|(_, w)| worst < w) {
             best = Some((ri, worst));
         }
@@ -212,19 +236,32 @@ fn main() {
     if std::env::var_os("DETAIL").is_some() {
         for ri in [4usize] {
             let (name, regs) = recipes()[ri];
-            for (t, d) in [([1.0f32, 1.0, 1.0, 1.0], [0u8, 0, 0]), ([0.2, 0.4, 0.6, 1.0], [0, 0, 0]), ([1.0, 1.0, 1.0, 1.0], [26, 51, 77]), ([1.0, 0.0, 0.0, 0.5], [0, 0, 0])] {
+            for (t, d) in [
+                ([1.0f32, 1.0, 1.0, 1.0], [0u8, 0, 0]),
+                ([0.2, 0.4, 0.6, 1.0], [0, 0, 0]),
+                ([1.0, 1.0, 1.0, 1.0], [26, 51, 77]),
+                ([1.0, 0.0, 0.0, 0.5], [0, 0, 0]),
+            ] {
                 let mut c = CmdBuf::default();
                 clear(&mut c, &dst, argb_u32(255, d[0], d[1], d[2]));
                 let (dd, sd) = (dst.desc(&mut c), a8.desc(&mut c));
                 c.blit_with(&dd, &sd, regs(t), &[(r, r)]);
                 dev.submit_wait(&c).unwrap();
                 let out = dst.read();
-                let row: Vec<String> = (0..=255u32).step_by(17).map(|m| {
-                    let g = Surf::argb(&out, dst.stride(), m, 0);
-                    let w: Vec<u8> = (0..3).map(|ch| expect(t[ch] * t[3], t[3], m as u8, d[ch])).collect();
-                    format!("m{m}:{:?}/{:?}", g, w)
-                }).collect();
-                println!("DETAIL r{ri} [{name}] tint {t:?} dst {d:?}:\n   {}", row.join("\n   "));
+                let row: Vec<String> = (0..=255u32)
+                    .step_by(17)
+                    .map(|m| {
+                        let g = Surf::argb(&out, dst.stride(), m, 0);
+                        let w: Vec<u8> = (0..3)
+                            .map(|ch| expect(t[ch] * t[3], t[3], m as u8, d[ch]))
+                            .collect();
+                        format!("m{m}:{:?}/{:?}", g, w)
+                    })
+                    .collect();
+                println!(
+                    "DETAIL r{ri} [{name}] tint {t:?} dst {d:?}:\n   {}",
+                    row.join("\n   ")
+                );
             }
         }
     }
@@ -244,7 +281,9 @@ fn main() {
                 let bad: Vec<String> = (0..=255u8)
                     .filter_map(|m| {
                         let got = Surf::argb(&out, dst.stride(), m as u32, 0);
-                        let want: Vec<u8> = (0..3).map(|ch| expect(t[ch] * t[3], t[3], m, d[ch])).collect();
+                        let want: Vec<u8> = (0..3)
+                            .map(|ch| expect(t[ch] * t[3], t[3], m, d[ch]))
+                            .collect();
                         (got[1..] != want[..]).then(|| format!("m{m}:{:?}/{:?}", &got[1..], want))
                     })
                     .take(6)
@@ -258,7 +297,11 @@ fn main() {
 
     // 3. Cost: N 10x14 glyph blits from a 1024² A8 page onto a 1080x1240 target.
     let page = Surf::new(&dev, 1024, 1024, 1, DE_FORMAT_A8);
-    page.write(|s| s.iter_mut().enumerate().for_each(|(i, v)| *v = (i * 7) as u8));
+    page.write(|s| {
+        s.iter_mut()
+            .enumerate()
+            .for_each(|(i, v)| *v = (i * 7) as u8)
+    });
     let fb = Surf::new(&dev, 1080, 1240, 4, DE_FORMAT_A8R8G8B8);
     let regs = recipes()[bi].1([0.1, 0.1, 0.1, 1.0]);
     for n in [1usize, 100, 500, 1000] {

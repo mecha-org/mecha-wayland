@@ -487,14 +487,29 @@ impl Atlas {
         }
         let source = bitmap.clone().fit(SIZED_SOURCE_MAX);
         let (w, h) = self.device(size);
-        let packed = if bitmap.width == 0 || bitmap.height == 0 { bitmap.clone() } else { source.sized(w, h) };
+        let packed = if bitmap.width == 0 || bitmap.height == 0 {
+            bitmap.clone()
+        } else {
+            source.sized(w, h)
+        };
         let tile = self.place(Class::Image, &packed)?;
-        Ok(self.push(tile, size, &packed, Source::Sized { bitmap: source, size }))
+        Ok(self.push(
+            tile,
+            size,
+            &packed,
+            Source::Sized {
+                bitmap: source,
+                size,
+            },
+        ))
     }
 
     /// Device pixels for `size` logical at the current scale.
     fn device(&self, size: Size) -> (u32, u32) {
-        ((size.width * self.scale).ceil() as u32, (size.height * self.scale).ceil() as u32)
+        (
+            (size.width * self.scale).ceil() as u32,
+            (size.height * self.scale).ceil() as u32,
+        )
     }
 
     /// Insert an SVG as a `Class::Icon` whose longer side is `size`

@@ -30,6 +30,9 @@ pub(crate) struct Plane<'a> {
 }
 
 /// Either backend's device, with `gles::Device`'s API as presentation uses it.
+// One device lives in `Surfaces` for the life of the app, so the size gap costs nothing;
+// boxing would put a pointer hop on the gles path.
+#[allow(clippy::large_enum_variant)]
 pub(crate) enum Device {
     Gles(gles::Device),
     Etna(etna2d::Device),
@@ -56,8 +59,22 @@ impl Target {
     }
     pub(crate) fn planes(&self) -> impl Iterator<Item = Plane<'_>> {
         let planes: Vec<Plane<'_>> = match self {
-            Target::Gles(t) => t.planes().map(|p| Plane { fd: p.fd, offset: p.offset, stride: p.stride }).collect(),
-            Target::Etna(t) => t.planes().map(|p| Plane { fd: p.fd, offset: p.offset, stride: p.stride }).collect(),
+            Target::Gles(t) => t
+                .planes()
+                .map(|p| Plane {
+                    fd: p.fd,
+                    offset: p.offset,
+                    stride: p.stride,
+                })
+                .collect(),
+            Target::Etna(t) => t
+                .planes()
+                .map(|p| Plane {
+                    fd: p.fd,
+                    offset: p.offset,
+                    stride: p.stride,
+                })
+                .collect(),
         };
         planes.into_iter()
     }
@@ -78,7 +95,10 @@ impl Device {
     pub(crate) fn open(budget: Budget) -> Device {
         let env = std::env::var("MECHA_RENDERER").ok();
         let want = renderer(env.as_deref()).unwrap_or_else(|fallback| {
-            eprintln!("presentation: MECHA_RENDERER={} is not gles or etna; using gles", env.as_deref().unwrap_or(""));
+            eprintln!(
+                "presentation: MECHA_RENDERER={} is not gles or etna; using gles",
+                env.as_deref().unwrap_or("")
+            );
             fallback
         });
         if want == Renderer::Etna {
@@ -125,7 +145,13 @@ impl Device {
     pub(crate) fn upload_calls(&self) -> u64 {
         both!(self, d => d.upload_calls())
     }
-    pub(crate) fn shift(&mut self, from: &Target, to: &Target, shift: render::Shift, copy: &[geometry::Rect]) {
+    pub(crate) fn shift(
+        &mut self,
+        from: &Target,
+        to: &Target,
+        shift: render::Shift,
+        copy: &[geometry::Rect],
+    ) {
         match (self, from, to) {
             (Device::Gles(d), Target::Gles(a), Target::Gles(b)) => d.shift(a, b, shift, copy),
             (Device::Etna(d), Target::Etna(a), Target::Etna(b)) => d.shift(a, b, shift, copy),

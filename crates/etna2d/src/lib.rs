@@ -101,10 +101,13 @@ pub struct Device {
 impl Device {
     /// Opens the first 2D-only etnaviv core.
     pub fn try_open() -> Result<Device, Error> {
-        let core = hw::device::find_2d_device().map_err(|e| Error::Setup(e.to_string()))?.ok_or(Error::NoDevice)?;
+        let core = hw::device::find_2d_device()
+            .map_err(|e| Error::Setup(e.to_string()))?
+            .ok_or(Error::NoDevice)?;
         let hw = hw::device::Device::new(core.fd).map_err(|e| Error::Setup(e.to_string()))?;
         let ones = Arc::new(Bo::new(&hw, ONES * ONES).map_err(|e| Error::Setup(e.to_string()))?);
-        ones.cpu_prep(PREP_WRITE).map_err(|e| Error::Setup(e.to_string()))?;
+        ones.cpu_prep(PREP_WRITE)
+            .map_err(|e| Error::Setup(e.to_string()))?;
         // SAFETY: the BO is mapped for its whole size.
         unsafe { std::ptr::write_bytes(ones.map(), 255, (ONES * ONES) as usize) };
         ones.cpu_fini();
@@ -145,7 +148,10 @@ impl Device {
             self.cpu_pages.clear();
             self.generation = atlas.generation();
         }
-        let changed = self.pages.upload(&self.hw, atlas).expect("etna2d: page upload");
+        let changed = self
+            .pages
+            .upload(&self.hw, atlas)
+            .expect("etna2d: page upload");
         // Keep the CPU copies of changed pages in step (whole pages, every level: a dirty cell
         // also dirties the mips above it).
         for page in atlas.pages() {
@@ -169,7 +175,10 @@ impl Device {
     /// core). Nothing needs it for correctness; benches use it to time the core.
     pub fn finish(&mut self) {
         if let Some(f) = self.pending.take() {
-            assert!(f.wait(1000).expect("etna2d: fence wait"), "etna2d: 2D core did not finish in 1 s");
+            assert!(
+                f.wait(1000).expect("etna2d: fence wait"),
+                "etna2d: 2D core did not finish in 1 s"
+            );
         }
     }
 
@@ -182,17 +191,32 @@ impl Device {
     }
 
     /// `from` into `to`: each of `copy`, then `shift.area` moved by `-shift.by`.
-    pub fn shift(&mut self, from: &Target, to: &Target, shift: render::Shift, copy: &[geometry::Rect]) {
+    pub fn shift(
+        &mut self,
+        from: &Target,
+        to: &Target,
+        shift: render::Shift,
+        copy: &[geometry::Rect],
+    ) {
         let mut c = CmdBuf::default();
         let (src, dst) = (from.desc(&mut c), to.desc(&mut c));
         let outward = |r: geometry::Rect| {
             let (x0, y0) = (r.x().floor() as i32, r.y().floor() as i32);
-            IRect::new(x0, y0, r.right().ceil() as i32 - x0, r.bottom().ceil() as i32 - y0)
+            IRect::new(
+                x0,
+                y0,
+                r.right().ceil() as i32 - x0,
+                r.bottom().ceil() as i32 - y0,
+            )
         };
-        let mut pairs: Vec<(IRect, IRect)> = copy.iter().map(|&r| (outward(r), outward(r))).collect();
+        let mut pairs: Vec<(IRect, IRect)> =
+            copy.iter().map(|&r| (outward(r), outward(r))).collect();
         let a = outward(shift.area);
         let (bx, by) = (shift.by.x as i32, shift.by.y as i32);
-        let (x, y) = (if bx > 0 { a.x } else { a.x - bx }, if by > 0 { a.y } else { a.y - by });
+        let (x, y) = (
+            if bx > 0 { a.x } else { a.x - bx },
+            if by > 0 { a.y } else { a.y - by },
+        );
         let (w, h) = (a.w - bx.abs(), a.h - by.abs());
         if w > 0 && h > 0 {
             pairs.push((IRect::new(x + bx, y + by, w, h), IRect::new(x, y, w, h)));
@@ -249,17 +273,29 @@ impl Device {
                     c.tint(&dst, &ones, *argb, &pairs);
                 }
                 Op::Tint { page, pairs, argb } => {
-                    let Some(p) = self.pages.get(*page) else { continue };
+                    let Some(p) = self.pages.get(*page) else {
+                        continue;
+                    };
                     let src = p.desc(&mut c);
                     c.tint(&dst, &src, *argb, pairs);
                 }
                 Op::Blit { page, pairs, blend } => {
-                    let Some(p) = self.pages.get(*page) else { continue };
+                    let Some(p) = self.pages.get(*page) else {
+                        continue;
+                    };
                     let src = p.desc(&mut c);
                     c.blit(&dst, &src, *blend, pairs);
                 }
-                Op::Filter { page, src, dst: d, clips, blend } => {
-                    let Some(p) = self.pages.get(*page) else { continue };
+                Op::Filter {
+                    page,
+                    src,
+                    dst: d,
+                    clips,
+                    blend,
+                } => {
+                    let Some(p) = self.pages.get(*page) else {
+                        continue;
+                    };
                     let s = p.desc(&mut c);
                     let bounds = IRect::new(0, 0, s.width as i32, s.height as i32);
                     c.filter(&dst, &s, *blend, *src, *d, bounds, clips);
@@ -272,13 +308,25 @@ impl Device {
                     let src = tile.desc(&mut c);
                     c.blit(&dst, &src, *blend, pairs);
                 }
-                Op::Stretched { bake, dst: d, clips, blend } => {
+                Op::Stretched {
+                    bake,
+                    dst: d,
+                    clips,
+                    blend,
+                } => {
                     let tb = Instant::now();
                     let (tile, new) = self.tile(bake);
                     bake_time += tb.elapsed();
                     baked_new_px += new;
                     let src = tile.desc(&mut c);
-                    c.stretch(&dst, &src, *blend, IRect::new(0, 0, tile.w as i32, tile.h as i32), *d, clips);
+                    c.stretch(
+                        &dst,
+                        &src,
+                        *blend,
+                        IRect::new(0, 0, tile.w as i32, tile.h as i32),
+                        *d,
+                        clips,
+                    );
                 }
             }
         }
@@ -316,7 +364,13 @@ impl Device {
             let c = &b.cmd;
             eprintln!(
                 "etna2d bake {w}x{h} key {:016x} gen {} kind {} rect {:?} tile {:?} flags {:x} color {:?}",
-                b.key, self.generation, c.kind(), c.rect, c.tile, c.flags, c.color
+                b.key,
+                self.generation,
+                c.kind(),
+                c.rect,
+                c.tile,
+                c.flags,
+                c.color
             );
         }
         let stride = (w * 4).next_multiple_of(64);
@@ -326,7 +380,9 @@ impl Device {
         let t = b.cmd.tile.bounds;
         let rho = (t.width() / b.cmd.rect.width()).max(t.height() / b.cmd.rect.height());
         let lod = match page {
-            Some(p) if p.class != Class::Glyph && b.cmd.kind() != render::Command::QUAD => rho.log2().max(0.0),
+            Some(p) if p.class != Class::Glyph && b.cmd.kind() != render::Command::QUAD => {
+                rho.log2().max(0.0)
+            }
             _ => 0.0,
         };
         let sample = |u: f32, v: f32| -> [f32; 4] { sample_trilinear(page, u, v, lod) };
@@ -337,13 +393,17 @@ impl Device {
         for j in 0..h {
             for i in 0..w {
                 let s = shade::shade(&b.cmd, b.area.x + i as i32, b.area.y + j as i32, &sample);
-                row[(i * 4) as usize..(i * 4 + 4) as usize].copy_from_slice(&[s[2], s[1], s[0], s[3]]);
+                row[(i * 4) as usize..(i * 4 + 4) as usize]
+                    .copy_from_slice(&[s[2], s[1], s[0], s[3]]);
             }
             px[(j * stride) as usize..(j * stride + w * 4) as usize].copy_from_slice(&row);
         }
         bo.cpu_fini();
         let tile = Arc::new(Tile { bo, w, h, stride });
-        let t = self.bakes.insert(b.key, (stride * h) as usize, tile).clone();
+        let t = self
+            .bakes
+            .insert(b.key, (stride * h) as usize, tile)
+            .clone();
         (t, (w * h) as u64)
     }
 }
@@ -384,7 +444,12 @@ fn sample_bilinear(p: &CpuPage, k: u32, u: f32, v: f32) -> [f32; 4] {
     let (x0, y0) = (x.floor(), y.floor());
     let (fx, fy) = (x - x0, y - y0);
     let (x0, y0) = (x0 as i32, y0 as i32);
-    let (a, b, c, d) = (texel(x0, y0), texel(x0 + 1, y0), texel(x0, y0 + 1), texel(x0 + 1, y0 + 1));
+    let (a, b, c, d) = (
+        texel(x0, y0),
+        texel(x0 + 1, y0),
+        texel(x0, y0 + 1),
+        texel(x0 + 1, y0 + 1),
+    );
     std::array::from_fn(|k| {
         let top = a[k] * (1.0 - fx) + b[k] * fx;
         let bottom = c[k] * (1.0 - fx) + d[k] * fx;

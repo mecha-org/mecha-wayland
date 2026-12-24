@@ -19,12 +19,20 @@ fn draw_returns_before_the_2d_core_finishes() {
         .map(|i| Command {
             rect: whole,
             z: 2.0 + i as f32,
-            color: Color::rgba((i % 7) as f32 / 7.0, (i % 5) as f32 / 5.0, (i % 3) as f32 / 3.0, 0.1),
+            color: Color::rgba(
+                (i % 7) as f32 / 7.0,
+                (i % 5) as f32 / 5.0,
+                (i % 3) as f32 / 3.0,
+                0.1,
+            ),
             border_color: Color::TRANSPARENT,
             background: Color::TRANSPARENT,
             radii: Corners::all(0.0),
             border: Insets::all(0.0),
-            tile: atlas::AtlasTile { atlas: atlas::AtlasId(0), bounds: Rect::ZERO },
+            tile: atlas::AtlasTile {
+                atlas: atlas::AtlasId(0),
+                bounds: Rect::ZERO,
+            },
             flags: Command::pack(Command::QUAD, false, false, 1.0),
             clip: whole,
         })
@@ -36,8 +44,14 @@ fn draw_returns_before_the_2d_core_finishes() {
         depth: 1000.0,
         scissor: vec![whole],
         copy: Vec::new(),
-        opaque: Pass { scissor: vec![], commands: vec![] },
-        translucent: Pass { scissor: vec![whole], commands: cmds },
+        opaque: Pass {
+            scissor: vec![],
+            commands: vec![],
+        },
+        translucent: Pass {
+            scissor: vec![whole],
+            commands: cmds,
+        },
     };
     let t = dev.target(w, h, &[]);
     let t0 = Instant::now();
@@ -46,7 +60,14 @@ fn draw_returns_before_the_2d_core_finishes() {
     let px = dev.read(&t);
     let read = t0.elapsed() - drawn;
     println!("NOWAIT draw {drawn:?} read {read:?}");
-    assert!(px[3] == 255 && px[..3] != [0, 0, 0], "the frame landed: {:?}", &px[..4]);
-    assert!(drawn < read, "draw waited for the 2D core: draw {drawn:?}, read {read:?}");
+    assert!(
+        px[3] == 255 && px[..3] != [0, 0, 0],
+        "the frame landed: {:?}",
+        &px[..4]
+    );
+    assert!(
+        drawn < read,
+        "draw waited for the 2D core: draw {drawn:?}, read {read:?}"
+    );
     dev.destroy(t);
 }

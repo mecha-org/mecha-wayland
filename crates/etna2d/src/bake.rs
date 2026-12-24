@@ -26,7 +26,14 @@ pub struct Bakes<T> {
 
 impl<T> Bakes<T> {
     pub fn new(budget: usize) -> Self {
-        Bakes { map: HashMap::new(), bytes: 0, budget, generation: 0, tick: 0, order: 0 }
+        Bakes {
+            map: HashMap::new(),
+            bytes: 0,
+            budget,
+            generation: 0,
+            tick: 0,
+            order: 0,
+        }
     }
     /// Starts a frame drawn with atlas `generation`: a new generation drops every tile.
     pub fn begin(&mut self, generation: u64) {
@@ -64,11 +71,19 @@ impl<T> Bakes<T> {
         }
         self.order += 1;
         self.bytes += bytes;
-        let e = Entry { value, bytes, used: self.tick, order: self.order };
+        let e = Entry {
+            value,
+            bytes,
+            used: self.tick,
+            order: self.order,
+        };
         &self.map.entry(key).insert_entry(e).into_mut().value
     }
     pub fn len(&self) -> usize {
         self.map.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.map.is_empty()
     }
     pub fn bytes(&self) -> usize {
         self.bytes

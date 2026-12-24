@@ -34,15 +34,38 @@ pub enum Op {
     /// `argb` (premultiplied) OVER `rects`: the all-ones A8 tile tinted.
     TintOnes { rects: Vec<IRect>, argb: u32 },
     /// An A8 page tinted by `argb`, 1:1 per `(src, dst)` pair, OVER.
-    Tint { page: AtlasId, pairs: Vec<(IRect, IRect)>, argb: u32 },
+    Tint {
+        page: AtlasId,
+        pairs: Vec<(IRect, IRect)>,
+        argb: u32,
+    },
     /// An ARGB page 1:1 per pair.
-    Blit { page: AtlasId, pairs: Vec<(IRect, IRect)>, blend: Blend },
+    Blit {
+        page: AtlasId,
+        pairs: Vec<(IRect, IRect)>,
+        blend: Blend,
+    },
     /// `src` of an ARGB page scaled onto `dst` by the filter blit, written inside `clips`.
-    Filter { page: AtlasId, src: (f64, f64, f64, f64), dst: IRect, clips: Vec<IRect>, blend: Blend },
+    Filter {
+        page: AtlasId,
+        src: (f64, f64, f64, f64),
+        dst: IRect,
+        clips: Vec<IRect>,
+        blend: Blend,
+    },
     /// A baked tile 1:1 per pair; `src` rects are tile-relative.
-    Baked { bake: BakeReq, pairs: Vec<(IRect, IRect)>, blend: Blend },
+    Baked {
+        bake: BakeReq,
+        pairs: Vec<(IRect, IRect)>,
+        blend: Blend,
+    },
     /// A one-pixel baked strip nearest-stretched over `dst`, written inside `clips`.
-    Stretched { bake: BakeReq, dst: IRect, clips: Vec<IRect>, blend: Blend },
+    Stretched {
+        bake: BakeReq,
+        dst: IRect,
+        clips: Vec<IRect>,
+        blend: Blend,
+    },
 }
 
 /// What [`plan`] did, for the frame stats.
@@ -62,7 +85,15 @@ pub fn plan(q: &Queue, class: &dyn Fn(AtlasId) -> Class) -> (Vec<Op>, PlanStats)
     let mut stats = PlanStats::default();
     let clear = q.clear;
     // GLES clears to the colour premultiplied, alpha included (an XRGB target ignores it).
-    let argb = pm_argb([clear.r * clear.a, clear.g * clear.a, clear.b * clear.a, clear.a].map(crate::shade::unorm8));
+    let argb = pm_argb(
+        [
+            clear.r * clear.a,
+            clear.g * clear.a,
+            clear.b * clear.a,
+            clear.a,
+        ]
+        .map(crate::shade::unorm8),
+    );
     let rects: Vec<IRect> = q.scissor.iter().filter_map(|&r| outward(r)).collect();
     if rects.is_empty() {
         return (ops, stats);
@@ -83,7 +114,11 @@ pub fn plan(q: &Queue, class: &dyn Fn(AtlasId) -> Class) -> (Vec<Op>, PlanStats)
     gles_order.sort_by_key(|&i| program(&q.opaque.commands[i]));
     let mut all: Vec<(&Command, &[geometry::Rect], (u8, isize))> = Vec::new();
     for (n, &i) in gles_order.iter().enumerate() {
-        all.push((&q.opaque.commands[i], &q.opaque.scissor[..], (1, -(n as isize))));
+        all.push((
+            &q.opaque.commands[i],
+            &q.opaque.scissor[..],
+            (1, -(n as isize)),
+        ));
     }
     for (i, c) in q.translucent.commands.iter().enumerate() {
         all.push((c, &q.translucent.scissor[..], (0, i as isize)));
@@ -97,7 +132,9 @@ pub fn plan(q: &Queue, class: &dyn Fn(AtlasId) -> Class) -> (Vec<Op>, PlanStats)
     stats.baked_px = ops
         .iter()
         .map(|o| match o {
-            Op::Baked { bake, .. } | Op::Stretched { bake, .. } => (bake.area.w * bake.area.h) as u64,
+            Op::Baked { bake, .. } | Op::Stretched { bake, .. } => {
+                (bake.area.w * bake.area.h) as u64
+            }
             _ => 0,
         })
         .sum();
@@ -139,14 +176,28 @@ fn no_sample(_: f32, _: f32) -> [f32; 4] {
 /// Appends `op`, merged into the last op when both draw the same thing the same way.
 fn push(ops: &mut Vec<Op>, op: Op) {
     match (ops.last_mut(), op) {
-        (Some(Op::Fill { rects, argb }), Op::Fill { rects: r, argb: a }) if *argb == a => rects.extend(r),
-        (Some(Op::TintOnes { rects, argb }), Op::TintOnes { rects: r, argb: a }) if *argb == a => rects.extend(r),
-        (Some(Op::Tint { page, pairs, argb }), Op::Tint { page: p, pairs: q, argb: a }) if *page == p && *argb == a => {
-            pairs.extend(q)
+        (Some(Op::Fill { rects, argb }), Op::Fill { rects: r, argb: a }) if *argb == a => {
+            rects.extend(r)
         }
-        (Some(Op::Blit { page, pairs, blend }), Op::Blit { page: p, pairs: q, blend: b }) if *page == p && *blend == b => {
-            pairs.extend(q)
+        (Some(Op::TintOnes { rects, argb }), Op::TintOnes { rects: r, argb: a }) if *argb == a => {
+            rects.extend(r)
         }
+        (
+            Some(Op::Tint { page, pairs, argb }),
+            Op::Tint {
+                page: p,
+                pairs: q,
+                argb: a,
+            },
+        ) if *page == p && *argb == a => pairs.extend(q),
+        (
+            Some(Op::Blit { page, pairs, blend }),
+            Op::Blit {
+                page: p,
+                pairs: q,
+                blend: b,
+            },
+        ) if *page == p && *blend == b => pairs.extend(q),
         (_, op) => ops.push(op),
     }
 }
@@ -156,7 +207,12 @@ fn key(c: &Command, area: IRect) -> BakeKey {
     let (ox, oy) = (c.rect.x().floor() as i32, c.rect.y().floor() as i32);
     (area.x - ox, area.y - oy, area.w, area.h).hash(&mut h);
     let f = |v: f32, h: &mut std::collections::hash_map::DefaultHasher| v.to_bits().hash(h);
-    for v in [c.rect.x().fract(), c.rect.y().fract(), c.rect.width(), c.rect.height()] {
+    for v in [
+        c.rect.x().fract(),
+        c.rect.y().fract(),
+        c.rect.width(),
+        c.rect.height(),
+    ] {
         f(v, &mut h);
     }
     for col in [c.color, c.border_color, c.background] {
@@ -165,11 +221,25 @@ fn key(c: &Command, area: IRect) -> BakeKey {
         }
     }
     let (r, b) = (c.radii, c.border);
-    for v in [r.top_left, r.top_right, r.bottom_right, r.bottom_left, b.top, b.right, b.bottom, b.left] {
+    for v in [
+        r.top_left,
+        r.top_right,
+        r.bottom_right,
+        r.bottom_left,
+        b.top,
+        b.right,
+        b.bottom,
+        b.left,
+    ] {
         f(v, &mut h);
     }
     c.tile.atlas.0.hash(&mut h);
-    for v in [c.tile.bounds.x(), c.tile.bounds.y(), c.tile.bounds.width(), c.tile.bounds.height()] {
+    for v in [
+        c.tile.bounds.x(),
+        c.tile.bounds.y(),
+        c.tile.bounds.width(),
+        c.tile.bounds.height(),
+    ] {
         f(v, &mut h);
     }
     c.flags.hash(&mut h);
@@ -177,7 +247,11 @@ fn key(c: &Command, area: IRect) -> BakeKey {
 }
 
 fn bake(c: &Command, area: IRect) -> BakeReq {
-    BakeReq { key: key(c, area), cmd: *c, area }
+    BakeReq {
+        key: key(c, area),
+        cmd: *c,
+        area,
+    }
 }
 
 /// Where a nine-patch piece sits along one axis of its box.
@@ -198,19 +272,28 @@ enum Axis {
 /// one by its distance from `trunc(edge) + size`. A piece that crosses the box's centre on
 /// an anchored axis takes the full key: there the shader picks the other corner's radius.
 fn quad_key(c: &Command, area: IRect, ax: Axis, ay: Axis) -> BakeKey {
-    let axis = |h: &mut std::collections::hash_map::DefaultHasher, a: Axis, at: i32, len: i32, edge: f32, size: f32| -> bool {
+    let axis = |h: &mut std::collections::hash_map::DefaultHasher,
+                a: Axis,
+                at: i32,
+                len: i32,
+                edge: f32,
+                size: f32|
+     -> bool {
         let rel = at - edge as i32;
         let half = size * 0.5;
         match a {
             Axis::Start if (rel + len) as f32 - 0.5 < half => (0u8, rel, len).hash(h),
-            Axis::End if rel as f32 + 0.5 > half => (1u8, len, (size - rel as f32).to_bits()).hash(h),
+            Axis::End if rel as f32 + 0.5 > half => {
+                (1u8, len, (size - rel as f32).to_bits()).hash(h)
+            }
             Axis::Mid => (2u8, len).hash(h),
             _ => return false,
         }
         true
     };
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    if !axis(&mut h, ax, area.x, area.w, c.rect.x(), c.rect.width()) || !axis(&mut h, ay, area.y, area.h, c.rect.y(), c.rect.height())
+    if !axis(&mut h, ax, area.x, area.w, c.rect.x(), c.rect.width())
+        || !axis(&mut h, ay, area.y, area.h, c.rect.y(), c.rect.height())
     {
         return key(c, area);
     }
@@ -221,7 +304,16 @@ fn quad_key(c: &Command, area: IRect, ax: Axis, ay: Axis) -> BakeKey {
         }
     }
     let (r, b) = (c.radii, c.border);
-    for v in [r.top_left, r.top_right, r.bottom_right, r.bottom_left, b.top, b.right, b.bottom, b.left] {
+    for v in [
+        r.top_left,
+        r.top_right,
+        r.bottom_right,
+        r.bottom_left,
+        b.top,
+        b.right,
+        b.bottom,
+        b.left,
+    ] {
         f(v, &mut h);
     }
     c.flags.hash(&mut h);
@@ -230,41 +322,88 @@ fn quad_key(c: &Command, area: IRect, ax: Axis, ay: Axis) -> BakeKey {
 
 /// The regions a command may write: its pixels, cut by its clip and each scissor rect.
 fn regions(c: &Command, scissor: &[geometry::Rect]) -> Vec<IRect> {
-    let Some(p) = centres(c.rect) else { return Vec::new() };
-    let Some(p) = centres(c.clip).and_then(|k| meet(p, k)) else { return Vec::new() };
-    scissor.iter().filter_map(|&s| outward(s).and_then(|s| meet(p, s))).collect()
+    let Some(p) = centres(c.rect) else {
+        return Vec::new();
+    };
+    let Some(p) = centres(c.clip).and_then(|k| meet(p, k)) else {
+        return Vec::new();
+    };
+    scissor
+        .iter()
+        .filter_map(|&s| outward(s).and_then(|s| meet(p, s)))
+        .collect()
 }
 
 fn cut(piece: IRect, regions: &[IRect]) -> Vec<IRect> {
     regions.iter().filter_map(|r| meet(piece, *r)).collect()
 }
 
-fn command(ops: &mut Vec<Op>, stats: &mut PlanStats, c: &Command, scissor: &[geometry::Rect], class: &dyn Fn(AtlasId) -> Class) {
+fn command(
+    ops: &mut Vec<Op>,
+    stats: &mut PlanStats,
+    c: &Command,
+    scissor: &[geometry::Rect],
+    class: &dyn Fn(AtlasId) -> Class,
+) {
     let regions = regions(c, scissor);
     if regions.is_empty() {
         return;
     }
     let p = centres(c.rect).expect("regions are inside the rect");
-    let blend = if c.is_opaque() { Blend::Copy } else { Blend::Over { global_alpha: 255 } };
+    let blend = if c.is_opaque() {
+        Blend::Copy
+    } else {
+        Blend::Over { global_alpha: 255 }
+    };
     let whole_bake = |ops: &mut Vec<Op>| {
         let b = bake(c, p);
-        let pairs = cut(p, &regions).into_iter().map(|d| (IRect::new(d.x - p.x, d.y - p.y, d.w, d.h), d)).collect();
-        push(ops, Op::Baked { bake: b, pairs, blend });
+        let pairs = cut(p, &regions)
+            .into_iter()
+            .map(|d| (IRect::new(d.x - p.x, d.y - p.y, d.w, d.h), d))
+            .collect();
+        push(
+            ops,
+            Op::Baked {
+                bake: b,
+                pairs,
+                blend,
+            },
+        );
     };
     let aligned = c.rect.x().fract() == 0.0
         && c.rect.y().fract() == 0.0
         && c.rect.width().fract() == 0.0
         && c.rect.height().fract() == 0.0;
     let t = c.tile.bounds;
-    let one_to_one = aligned && t.width() == c.rect.width() && t.height() == c.rect.height() && t.x().fract() == 0.0 && t.y().fract() == 0.0;
+    let one_to_one = aligned
+        && t.width() == c.rect.width()
+        && t.height() == c.rect.height()
+        && t.x().fract() == 0.0
+        && t.y().fract() == 0.0;
     // An opaque sprite or image composites onto its background: lay that down first.
     let background = |ops: &mut Vec<Op>| {
         if c.is_opaque() {
-            let bg = shade(&Command { flags: c.flags & !Command::KIND, color: geometry::Color::TRANSPARENT, ..*c }, p.x, p.y, &no_sample);
-            push(ops, Op::Fill { rects: cut(p, &regions), argb: pm_argb(bg) });
+            let bg = shade(
+                &Command {
+                    flags: c.flags & !Command::KIND,
+                    color: geometry::Color::TRANSPARENT,
+                    ..*c
+                },
+                p.x,
+                p.y,
+                &no_sample,
+            );
+            push(
+                ops,
+                Op::Fill {
+                    rects: cut(p, &regions),
+                    argb: pm_argb(bg),
+                },
+            );
         }
     };
-    let src_of = |d: IRect| IRect::new(t.x() as i32 + d.x - p.x, t.y() as i32 + d.y - p.y, d.w, d.h);
+    let src_of =
+        |d: IRect| IRect::new(t.x() as i32 + d.x - p.x, t.y() as i32 + d.y - p.y, d.w, d.h);
     match Kind::of(c) {
         Kind::Fill | Kind::Box => quad(ops, c, p, &regions, blend),
         Kind::Sprite => {
@@ -273,9 +412,21 @@ fn command(ops: &mut Vec<Op>, stats: &mut PlanStats, c: &Command, scissor: &[geo
             }
             background(ops);
             let col = c.color;
-            let argb = pm_argb([col.r * col.a, col.g * col.a, col.b * col.a, col.a].map(crate::shade::unorm8));
-            let pairs = cut(p, &regions).into_iter().map(|d| (src_of(d), d)).collect();
-            push(ops, Op::Tint { page: c.tile.atlas, pairs, argb });
+            let argb = pm_argb(
+                [col.r * col.a, col.g * col.a, col.b * col.a, col.a].map(crate::shade::unorm8),
+            );
+            let pairs = cut(p, &regions)
+                .into_iter()
+                .map(|d| (src_of(d), d))
+                .collect();
+            push(
+                ops,
+                Op::Tint {
+                    page: c.tile.atlas,
+                    pairs,
+                    argb,
+                },
+            );
         }
         Kind::Image => {
             if class(c.tile.atlas) == Class::External {
@@ -293,17 +444,47 @@ fn command(ops: &mut Vec<Op>, stats: &mut PlanStats, c: &Command, scissor: &[geo
             // One filter pass is measured safe up to 16x per axis. A downscale is baked: GLES
             // samples the mip chain there, which the filter blit cannot.
             let in_range = |src: f32, dst: f32| (1.0..=16.0).contains(&(dst / src));
-            if !plain || !aligned || !in_range(t.width(), c.rect.width()) || !in_range(t.height(), c.rect.height()) {
+            if !plain
+                || !aligned
+                || !in_range(t.width(), c.rect.width())
+                || !in_range(t.height(), c.rect.height())
+            {
                 return whole_bake(ops);
             }
             background(ops);
-            let over = Blend::Over { global_alpha: crate::shade::unorm8(c.opacity() * col.a) };
+            let over = Blend::Over {
+                global_alpha: crate::shade::unorm8(c.opacity() * col.a),
+            };
             if one_to_one {
-                let pairs = cut(p, &regions).into_iter().map(|d| (src_of(d), d)).collect();
-                push(ops, Op::Blit { page: c.tile.atlas, pairs, blend: over });
+                let pairs = cut(p, &regions)
+                    .into_iter()
+                    .map(|d| (src_of(d), d))
+                    .collect();
+                push(
+                    ops,
+                    Op::Blit {
+                        page: c.tile.atlas,
+                        pairs,
+                        blend: over,
+                    },
+                );
             } else {
-                let src = (t.x() as f64, t.y() as f64, t.width() as f64, t.height() as f64);
-                push(ops, Op::Filter { page: c.tile.atlas, src, dst: p, clips: cut(p, &regions), blend: over });
+                let src = (
+                    t.x() as f64,
+                    t.y() as f64,
+                    t.width() as f64,
+                    t.height() as f64,
+                );
+                push(
+                    ops,
+                    Op::Filter {
+                        page: c.tile.atlas,
+                        src,
+                        dst: p,
+                        clips: cut(p, &regions),
+                        blend: over,
+                    },
+                );
             }
         }
     }
@@ -318,7 +499,13 @@ fn quad(ops: &mut Vec<Op>, c: &Command, p: IRect, regions: &[IRect], blend: Blen
     // Whole columns/rows from the far edges that are partly covered.
     let frac_r = (p.x + p.w) - (c.rect.right()).floor() as i32;
     let frac_b = (p.y + p.h) - (c.rect.bottom()).floor() as i32;
-    let reach = |radius: f32, border: f32| if radius == 0.0 && border == 0.0 { 0 } else { (radius + border).ceil() as i32 + 1 };
+    let reach = |radius: f32, border: f32| {
+        if radius == 0.0 && border == 0.0 {
+            0
+        } else {
+            (radius + border).ceil() as i32 + 1
+        }
+    };
     let kl = reach(r.top_left.max(r.bottom_left), b.left);
     let kt = reach(r.top_left.max(r.top_right), b.top);
     let kr = reach(r.top_right.max(r.bottom_right), b.right) + frac_r.max(0);
@@ -337,22 +524,51 @@ fn quad(ops: &mut Vec<Op>, c: &Command, p: IRect, regions: &[IRect], blend: Blen
         }
     };
     let baked = |ops: &mut Vec<Op>, piece: IRect, key: BakeKey| {
-        let pairs: Vec<_> = cut(piece, regions).into_iter().map(|d| (IRect::new(d.x - piece.x, d.y - piece.y, d.w, d.h), d)).collect();
+        let pairs: Vec<_> = cut(piece, regions)
+            .into_iter()
+            .map(|d| (IRect::new(d.x - piece.x, d.y - piece.y, d.w, d.h), d))
+            .collect();
         if !pairs.is_empty() {
-            push(ops, Op::Baked { bake: BakeReq { key, cmd: *c, area: piece }, pairs, blend });
+            push(
+                ops,
+                Op::Baked {
+                    bake: BakeReq {
+                        key,
+                        cmd: *c,
+                        area: piece,
+                    },
+                    pairs,
+                    blend,
+                },
+            );
         }
     };
     let along = |i: usize| [Axis::Start, Axis::Mid, Axis::End][i];
-    let anchored = |area: IRect, i: usize, j: usize| BakeReq { key: quad_key(c, area, along(i), along(j)), cmd: *c, area };
+    let anchored = |area: IRect, i: usize, j: usize| BakeReq {
+        key: quad_key(c, area, along(i), along(j)),
+        cmd: *c,
+        area,
+    };
     if kl + kr >= p.w || kt + kb >= p.h {
-        if p.w == 1 && p.h == 1 { constant(ops, p) } else { baked(ops, p, key(c, p)) }
+        if p.w == 1 && p.h == 1 {
+            constant(ops, p)
+        } else {
+            baked(ops, p, key(c, p))
+        }
         return;
     }
     let xs = [p.x, p.x + kl, p.x + p.w - kr, p.x + p.w];
     let ys = [p.y, p.y + kt, p.y + p.h - kb, p.y + p.h];
     for j in 0..3 {
         for i in 0..3 {
-            let Some(piece) = nonempty(IRect::new(xs[i], ys[j], xs[i + 1] - xs[i], ys[j + 1] - ys[j])) else { continue };
+            let Some(piece) = nonempty(IRect::new(
+                xs[i],
+                ys[j],
+                xs[i + 1] - xs[i],
+                ys[j + 1] - ys[j],
+            )) else {
+                continue;
+            };
             match (i == 1, j == 1) {
                 (true, true) => constant(ops, piece),
                 // A band along x: varies with y only.
@@ -361,7 +577,15 @@ fn quad(ops: &mut Vec<Op>, c: &Command, p: IRect, regions: &[IRect], blend: Blen
                     let clips = cut(piece, regions);
                     if !clips.is_empty() {
                         let strip = IRect::new(piece.x, piece.y, 1, piece.h);
-                        push(ops, Op::Stretched { bake: anchored(strip, i, j), dst: piece, clips, blend });
+                        push(
+                            ops,
+                            Op::Stretched {
+                                bake: anchored(strip, i, j),
+                                dst: piece,
+                                clips,
+                                blend,
+                            },
+                        );
                     }
                 }
                 // A band along y: varies with x only.
@@ -370,7 +594,15 @@ fn quad(ops: &mut Vec<Op>, c: &Command, p: IRect, regions: &[IRect], blend: Blen
                     let clips = cut(piece, regions);
                     if !clips.is_empty() {
                         let strip = IRect::new(piece.x, piece.y, piece.w, 1);
-                        push(ops, Op::Stretched { bake: anchored(strip, i, j), dst: piece, clips, blend });
+                        push(
+                            ops,
+                            Op::Stretched {
+                                bake: anchored(strip, i, j),
+                                dst: piece,
+                                clips,
+                                blend,
+                            },
+                        );
                     }
                 }
                 (false, false) if piece.w == 1 && piece.h == 1 => constant(ops, piece),

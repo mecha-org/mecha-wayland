@@ -17,7 +17,11 @@ impl Bitmap {
             let w = u32::from_be_bytes(bytes[16..20].try_into().expect("4 bytes"));
             let h = u32::from_be_bytes(bytes[20..24].try_into().expect("4 bytes"));
             if w as u64 * h as u64 * 4 > MAX_DECODE_BYTES {
-                return Err(Error::TooLarge { width: w, height: h, max: ((MAX_DECODE_BYTES / 4) as f64).sqrt() as u32 });
+                return Err(Error::TooLarge {
+                    width: w,
+                    height: h,
+                    max: ((MAX_DECODE_BYTES / 4) as f64).sqrt() as u32,
+                });
             }
         }
         let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
@@ -200,7 +204,11 @@ mod limit_tests {
         for &b in bytes {
             c ^= b as u32;
             for _ in 0..8 {
-                c = if c & 1 != 0 { 0xedb8_8320 ^ (c >> 1) } else { c >> 1 };
+                c = if c & 1 != 0 {
+                    0xedb8_8320 ^ (c >> 1)
+                } else {
+                    c >> 1
+                };
             }
         }
         !c
@@ -230,7 +238,9 @@ mod limit_tests {
     #[test]
     fn a_huge_png_is_refused_before_decoding() {
         match Bitmap::from_png(&header_only(10_000, 10_000)) {
-            Err(Error::TooLarge { width, height, .. }) => assert_eq!((width, height), (10_000, 10_000)),
+            Err(Error::TooLarge { width, height, .. }) => {
+                assert_eq!((width, height), (10_000, 10_000))
+            }
             other => panic!("want TooLarge, got {other:?}"),
         }
     }

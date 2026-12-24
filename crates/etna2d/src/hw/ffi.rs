@@ -73,10 +73,12 @@ pub struct Lib {
     pub etna_device_del: unsafe extern "C" fn(dev: *mut etna_device),
     pub etna_gpu_new: unsafe extern "C" fn(dev: *mut etna_device, core: c_uint) -> *mut etna_gpu,
     pub etna_gpu_del: unsafe extern "C" fn(gpu: *mut etna_gpu),
-    pub etna_gpu_get_param: unsafe extern "C" fn(gpu: *mut etna_gpu, param: c_int, value: *mut u64) -> c_int,
+    pub etna_gpu_get_param:
+        unsafe extern "C" fn(gpu: *mut etna_gpu, param: c_int, value: *mut u64) -> c_int,
     pub etna_pipe_new: unsafe extern "C" fn(gpu: *mut etna_gpu, id: c_int) -> *mut etna_pipe,
     pub etna_pipe_del: unsafe extern "C" fn(pipe: *mut etna_pipe),
-    pub etna_bo_new: unsafe extern "C" fn(dev: *mut etna_device, size: u32, flags: u32) -> *mut etna_bo,
+    pub etna_bo_new:
+        unsafe extern "C" fn(dev: *mut etna_device, size: u32, flags: u32) -> *mut etna_bo,
     pub etna_bo_from_dmabuf: unsafe extern "C" fn(dev: *mut etna_device, fd: c_int) -> *mut etna_bo,
     pub etna_bo_del: unsafe extern "C" fn(bo: *mut etna_bo),
     pub etna_bo_dmabuf: unsafe extern "C" fn(bo: *mut etna_bo) -> c_int,
@@ -91,9 +93,13 @@ pub struct Lib {
         priv_: *mut c_void,
     ) -> *mut etna_cmd_stream,
     pub etna_cmd_stream_del: unsafe extern "C" fn(stream: *mut etna_cmd_stream),
-    pub etna_cmd_stream_flush2:
-        unsafe extern "C" fn(stream: *mut etna_cmd_stream, in_fence_fd: c_int, out_fence_fd: *mut c_int),
-    pub etna_cmd_stream_reloc: unsafe extern "C" fn(stream: *mut etna_cmd_stream, r: *const etna_reloc),
+    pub etna_cmd_stream_flush2: unsafe extern "C" fn(
+        stream: *mut etna_cmd_stream,
+        in_fence_fd: c_int,
+        out_fence_fd: *mut c_int,
+    ),
+    pub etna_cmd_stream_reloc:
+        unsafe extern "C" fn(stream: *mut etna_cmd_stream, r: *const etna_reloc),
     /// Keeps the fn pointers above valid.
     _lib: libloading::Library,
 }
@@ -107,7 +113,8 @@ impl fmt::Debug for Lib {
 /// Load `name` and resolve every entry point.
 pub fn load_lib(name: &str) -> Result<Lib, EtnaError> {
     // SAFETY: libdrm_etnaviv has no load-time side effects beyond libc/libdrm init.
-    let lib = unsafe { libloading::Library::new(name) }.map_err(|e| EtnaError::Library(e.to_string()))?;
+    let lib =
+        unsafe { libloading::Library::new(name) }.map_err(|e| EtnaError::Library(e.to_string()))?;
 
     macro_rules! sym {
         ($name:ident) => {{

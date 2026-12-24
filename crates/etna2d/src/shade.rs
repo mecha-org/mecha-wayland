@@ -25,9 +25,16 @@ impl Kind {
             _ => {
                 let r = c.radii;
                 let b = c.border;
-                let square = r.top_left == 0.0 && r.top_right == 0.0 && r.bottom_right == 0.0 && r.bottom_left == 0.0;
+                let square = r.top_left == 0.0
+                    && r.top_right == 0.0
+                    && r.bottom_right == 0.0
+                    && r.bottom_left == 0.0;
                 let borderless = b.top == 0.0 && b.right == 0.0 && b.bottom == 0.0 && b.left == 0.0;
-                if square && borderless { Kind::Fill } else { Kind::Box }
+                if square && borderless {
+                    Kind::Fill
+                } else {
+                    Kind::Box
+                }
             }
         }
     }
@@ -43,7 +50,10 @@ pub fn shade(c: &Command, px: i32, py: i32, sample: Sample<'_>) -> [u8; 4] {
     let half = [rw * 0.5, rh * 0.5];
     let local = [rel[0] - half[0], rel[1] - half[1]];
     let t = c.tile.bounds;
-    let uv = [t.x() + rel[0] / rw * t.width(), t.y() + rel[1] / rh * t.height()];
+    let uv = [
+        t.x() + rel[0] / rw * t.width(),
+        t.y() + rel[1] / rh * t.height(),
+    ];
     let color = [c.color.r, c.color.g, c.color.b, c.color.a];
     let (rgba, coverage) = match Kind::of(c) {
         Kind::Fill => (color, square_coverage(local, half)),
@@ -51,7 +61,10 @@ pub fn shade(c: &Command, px: i32, py: i32, sample: Sample<'_>) -> [u8; 4] {
             let r = corner_radius(c, local);
             let coverage = 1.0 - smoothstep(-0.5, 0.5, sd_box(local, half, r));
             let b = c.border;
-            let inner_half = [half[0] - (b.right + b.left) * 0.5, half[1] - (b.top + b.bottom) * 0.5];
+            let inner_half = [
+                half[0] - (b.right + b.left) * 0.5,
+                half[1] - (b.top + b.bottom) * 0.5,
+            ];
             let inner_center = [(b.left - b.right) * 0.5, (b.top - b.bottom) * 0.5];
             let pi = [local[0] - inner_center[0], local[1] - inner_center[1]];
             let sides = [
@@ -60,25 +73,45 @@ pub fn shade(c: &Command, px: i32, py: i32, sample: Sample<'_>) -> [u8; 4] {
             ];
             let ri = (r - sides[0].max(sides[1])).max(0.0);
             let in_border = smoothstep(-0.5, 0.5, sd_box(pi, inner_half, ri));
-            let bc = [c.border_color.r, c.border_color.g, c.border_color.b, c.border_color.a];
-            (std::array::from_fn(|i| mix(color[i], bc[i], in_border)), coverage)
+            let bc = [
+                c.border_color.r,
+                c.border_color.g,
+                c.border_color.b,
+                c.border_color.a,
+            ];
+            (
+                std::array::from_fn(|i| mix(color[i], bc[i], in_border)),
+                coverage,
+            )
         }
         Kind::Sprite => {
             let m = sample(uv[0], uv[1])[0];
-            ([color[0], color[1], color[2], color[3] * m], square_coverage(local, half))
+            (
+                [color[0], color[1], color[2], color[3] * m],
+                square_coverage(local, half),
+            )
         }
         Kind::Image => {
             let r = corner_radius(c, local);
             let coverage = 1.0 - smoothstep(-0.5, 0.5, sd_box(local, half, r));
             let tx = sample(uv[0], uv[1]);
-            let mut rgb = if tx[3] > 0.0 { [tx[0] / tx[3], tx[1] / tx[3], tx[2] / tx[3]] } else { [0.0; 3] };
+            let mut rgb = if tx[3] > 0.0 {
+                [tx[0] / tx[3], tx[1] / tx[3], tx[2] / tx[3]]
+            } else {
+                [0.0; 3]
+            };
             if c.is_grayscale() {
                 let g = rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722;
                 rgb = [g; 3];
             }
             let opacity = c.opacity();
             (
-                [rgb[0] * color[0], rgb[1] * color[1], rgb[2] * color[2], tx[3] * color[3] * opacity],
+                [
+                    rgb[0] * color[0],
+                    rgb[1] * color[1],
+                    rgb[2] * color[2],
+                    tx[3] * color[3] * opacity,
+                ],
                 coverage,
             )
         }
@@ -87,7 +120,12 @@ pub fn shade(c: &Command, px: i32, py: i32, sample: Sample<'_>) -> [u8; 4] {
     let out = if c.is_opaque() {
         let bg = c.background;
         let bgp = [bg.r * bg.a, bg.g * bg.a, bg.b * bg.a];
-        [mix(bgp[0], rgba[0], a), mix(bgp[1], rgba[1], a), mix(bgp[2], rgba[2], a), mix(bg.a, 1.0, a)]
+        [
+            mix(bgp[0], rgba[0], a),
+            mix(bgp[1], rgba[1], a),
+            mix(bgp[2], rgba[2], a),
+            mix(bg.a, 1.0, a),
+        ]
     } else {
         [rgba[0] * a, rgba[1] * a, rgba[2] * a, a]
     };
@@ -117,7 +155,11 @@ fn sd_box(p: [f32; 2], half: [f32; 2], r: f32) -> f32 {
 fn corner_radius(c: &Command, p: [f32; 2]) -> f32 {
     let r = c.radii;
     if p[0] < 0.0 {
-        if p[1] < 0.0 { r.top_left } else { r.bottom_left }
+        if p[1] < 0.0 {
+            r.top_left
+        } else {
+            r.bottom_left
+        }
     } else if p[1] < 0.0 {
         r.top_right
     } else {
@@ -144,7 +186,10 @@ mod tests {
             background: Color::TRANSPARENT,
             radii: Corners::all(0.0),
             border: Insets::all(0.0),
-            tile: AtlasTile { atlas: AtlasId(0), bounds: Rect::ZERO },
+            tile: AtlasTile {
+                atlas: AtlasId(0),
+                bounds: Rect::ZERO,
+            },
             flags: Command::pack(kind, false, false, 1.0),
             clip: Rect::new(-1e4, -1e4, 2e4, 2e4),
         }
@@ -155,13 +200,21 @@ mod tests {
 
     #[test]
     fn fill_interior_is_color() {
-        let c = cmd(Command::QUAD, Rect::new(10.0, 10.0, 20.0, 20.0), Color::rgba(0.2, 0.4, 0.6, 1.0));
+        let c = cmd(
+            Command::QUAD,
+            Rect::new(10.0, 10.0, 20.0, 20.0),
+            Color::rgba(0.2, 0.4, 0.6, 1.0),
+        );
         assert_eq!(shade(&c, 15, 15, &none), [51, 102, 153, 255]);
     }
 
     #[test]
     fn fill_fractional_edge_is_half_covered() {
-        let c = cmd(Command::QUAD, Rect::new(0.0, 0.0, 20.5, 10.0), Color::rgba(1.0, 1.0, 1.0, 1.0));
+        let c = cmd(
+            Command::QUAD,
+            Rect::new(0.0, 0.0, 20.5, 10.0),
+            Color::rgba(1.0, 1.0, 1.0, 1.0),
+        );
         // centre 20.5 lies exactly on the edge: sd 0, coverage 0.5
         assert_eq!(shade(&c, 20, 5, &none), [128, 128, 128, 128]);
         assert_eq!(shade(&c, 19, 5, &none), [255, 255, 255, 255]);
@@ -169,7 +222,11 @@ mod tests {
 
     #[test]
     fn box_corner_pixel_matches_hand_value() {
-        let mut c = cmd(Command::QUAD, Rect::new(0.0, 0.0, 20.0, 20.0), Color::rgba(1.0, 1.0, 1.0, 1.0));
+        let mut c = cmd(
+            Command::QUAD,
+            Rect::new(0.0, 0.0, 20.0, 20.0),
+            Color::rgba(1.0, 1.0, 1.0, 1.0),
+        );
         c.radii = Corners::all(8.0);
         assert_eq!(shade(&c, 0, 0, &none), [0, 0, 0, 0]);
         // local (-7.5,-7.5): q 5.5, sd 7.778-8 = -0.222, smoothstep 0.18888 -> coverage 0.81112
@@ -179,7 +236,11 @@ mod tests {
 
     #[test]
     fn border_mixes_colors() {
-        let mut c = cmd(Command::QUAD, Rect::new(0.0, 0.0, 20.0, 20.0), Color::rgba(1.0, 0.0, 0.0, 1.0));
+        let mut c = cmd(
+            Command::QUAD,
+            Rect::new(0.0, 0.0, 20.0, 20.0),
+            Color::rgba(1.0, 0.0, 0.0, 1.0),
+        );
         c.border = Insets::all(2.0);
         c.border_color = Color::rgba(0.0, 0.0, 1.0, 1.0);
         assert_eq!(shade(&c, 0, 10, &none), [0, 0, 255, 255]);
@@ -190,7 +251,11 @@ mod tests {
 
     #[test]
     fn opaque_composites_on_background() {
-        let mut c = cmd(Command::QUAD, Rect::new(0.0, 0.0, 20.5, 10.0), Color::rgba(1.0, 1.0, 1.0, 1.0));
+        let mut c = cmd(
+            Command::QUAD,
+            Rect::new(0.0, 0.0, 20.5, 10.0),
+            Color::rgba(1.0, 1.0, 1.0, 1.0),
+        );
         c.flags = Command::pack(Command::QUAD, true, false, 1.0);
         c.background = Color::rgba(0.0, 0.0, 0.0, 1.0);
         assert_eq!(shade(&c, 20, 5, &none), [128, 128, 128, 255]);
@@ -200,7 +265,11 @@ mod tests {
 
     #[test]
     fn sprite_tints_coverage() {
-        let mut c = cmd(Command::SPRITE, Rect::new(0.0, 0.0, 4.0, 4.0), Color::rgba(1.0, 0.0, 0.0, 1.0));
+        let mut c = cmd(
+            Command::SPRITE,
+            Rect::new(0.0, 0.0, 4.0, 4.0),
+            Color::rgba(1.0, 0.0, 0.0, 1.0),
+        );
         c.tile.bounds = Rect::new(100.0, 200.0, 4.0, 4.0);
         let seen = std::cell::Cell::new((0.0, 0.0));
         let s = |u: f32, v: f32| {
@@ -213,7 +282,11 @@ mod tests {
 
     #[test]
     fn image_unpremultiplies_and_grays() {
-        let mut c = cmd(Command::IMAGE, Rect::new(0.0, 0.0, 4.0, 4.0), Color::rgba(1.0, 1.0, 1.0, 1.0));
+        let mut c = cmd(
+            Command::IMAGE,
+            Rect::new(0.0, 0.0, 4.0, 4.0),
+            Color::rgba(1.0, 1.0, 1.0, 1.0),
+        );
         c.flags = Command::pack(Command::IMAGE, false, true, 1.0);
         let s = |_: f32, _: f32| [0.25, 0.25, 0.25, 0.5];
         assert_eq!(shade(&c, 1, 1, &s), [64, 64, 64, 128]);

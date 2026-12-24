@@ -103,7 +103,10 @@ mod tests {
     #[test]
     fn kernel_centre_row_is_identity() {
         // Row 16: offset 0.
-        assert_eq!(row(&bilinear_kernel_3tap(), 16), [0, 0, 0, 0, 0x4000, 0, 0, 0, 0]);
+        assert_eq!(
+            row(&bilinear_kernel_3tap(), 16),
+            [0, 0, 0, 0, 0x4000, 0, 0, 0, 0]
+        );
     }
 
     #[test]
@@ -137,7 +140,11 @@ mod tests {
         let k = bilinear_kernel_3tap();
         for r in 0..KERNEL_PHASES {
             let s3 = ((0.5 - r as f64 / 32.0) * 16384.0).round() as i16;
-            assert_eq!(row(&k, r), [0, 0, 0, s3, 0x4000 - s3, 0, 0, 0, 0], "row {r}");
+            assert_eq!(
+                row(&k, r),
+                [0, 0, 0, s3, 0x4000 - s3, 0, 0, 0, 0],
+                "row {r}"
+            );
         }
     }
 
@@ -151,7 +158,10 @@ mod tests {
             }
         );
         assert_eq!(vr_axis(10.0, 200.0, 100).step, 0x20000);
-        assert_eq!(vr_axis(10.0, 200.0, 100).origin, ((10.0 + 1.0) * 65536.0) as u32);
+        assert_eq!(
+            vr_axis(10.0, 200.0, 100).origin,
+            ((10.0 + 1.0) * 65536.0) as u32
+        );
         assert_eq!(
             vr_axis(2.25, 45.0, 100).origin,
             ((2.25 + 0.225) * 65536.0f64).round() as u32

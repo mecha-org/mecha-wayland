@@ -119,8 +119,8 @@ use render::Scenes;
 use wayland::prelude::*;
 use window::prelude::*;
 
-pub mod lock;
 mod backend;
+pub mod lock;
 mod seat;
 mod slots;
 
@@ -1560,9 +1560,17 @@ fn on_frame(app: &mut App, f: &Frame) {
     }
     let slot = &mut slots.slots[i];
     s.device.draw(&slot.target, queue);
-    if std::env::var_os("MECHA_FRAME_STATS").is_some() {
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-        eprintln!("MWFRAME {:.3} {} us", now.as_secs_f64(), t0.elapsed().as_micros());
+    // Read once: the gles path must not pay an environment lookup on every frame.
+    static FRAME_STATS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *FRAME_STATS.get_or_init(|| std::env::var_os("MECHA_FRAME_STATS").is_some()) {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default();
+        eprintln!(
+            "MWFRAME {:.3} {} us",
+            now.as_secs_f64(),
+            t0.elapsed().as_micros()
+        );
     }
     if entry.scale != entry.scale_sent {
         entry.surface.set_buffer_scale(&mut wl, entry.scale);

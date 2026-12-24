@@ -104,7 +104,10 @@ impl Rect {
     }
 
     fn contains(&self, o: &Rect) -> bool {
-        o.x >= self.x && o.y >= self.y && o.x + o.w <= self.x + self.w && o.y + o.h <= self.y + self.h
+        o.x >= self.x
+            && o.y >= self.y
+            && o.x + o.w <= self.x + self.w
+            && o.y + o.h <= self.y + self.h
     }
 }
 
@@ -282,7 +285,13 @@ impl CmdBuf {
 
     /// [`Self::blit`] with the blend registers given raw: for sources whose colour comes from
     /// `GLOBAL_SRC_COLOR`, such as an A8 coverage tile tinted by a colour.
-    pub fn blit_with(&mut self, dst: &SurfDesc, src: &SurfDesc, regs: BlendRegs, pairs: &[(Rect, Rect)]) {
+    pub fn blit_with(
+        &mut self,
+        dst: &SurfDesc,
+        src: &SurfDesc,
+        regs: BlendRegs,
+        pairs: &[(Rect, Rect)],
+    ) {
         if refuse_yuv("blit_with", src) {
             return;
         }
@@ -376,7 +385,12 @@ impl CmdBuf {
         let skip = |n: i32, f: u32| ((n as u64 * f as u64) >> 16) as i32;
         let sx = skip(vis.x - dst_rect.x, fx);
         let sy = skip(vis.y - dst_rect.y, fy);
-        let src_rect = Rect::new(src_rect.x + sx, src_rect.y + sy, src_rect.w - sx, src_rect.h - sy);
+        let src_rect = Rect::new(
+            src_rect.x + sx,
+            src_rect.y + sy,
+            src_rect.w - sx,
+            src_rect.h - sy,
+        );
 
         for chunk in clips.chunks(OP_RECTS_MAX) {
             self.dst_block(dst, VIVS_DE_DEST_CONFIG_COMMAND_STRETCH_BLT);
@@ -384,7 +398,10 @@ impl CmdBuf {
             self.src_rect(&src_rect);
             self.blend_block(blend, src.has_alpha);
             self.state(VIVS_DE_STRETCH_FACTOR_LOW, VIVS_DE_STRETCH_FACTOR_LOW_X(fx));
-            self.state(VIVS_DE_STRETCH_FACTOR_HIGH, VIVS_DE_STRETCH_FACTOR_HIGH_Y(fy));
+            self.state(
+                VIVS_DE_STRETCH_FACTOR_HIGH,
+                VIVS_DE_STRETCH_FACTOR_HIGH_Y(fy),
+            );
             for c in chunk {
                 self.clip(c);
                 self.draw_rects(std::slice::from_ref(&vis));
@@ -432,7 +449,10 @@ impl CmdBuf {
             return;
         }
         let (sx, sy, sw, sh) = src_rect;
-        if !(sx.is_finite() && sy.is_finite() && sw.is_finite() && sh.is_finite()) || sw <= 0.0 || sh <= 0.0 {
+        if !(sx.is_finite() && sy.is_finite() && sw.is_finite() && sh.is_finite())
+            || sw <= 0.0
+            || sh <= 0.0
+        {
             return;
         }
         let Some(bounds) = src_bounds.intersect(&src.bounds()) else {
@@ -476,8 +496,14 @@ impl CmdBuf {
                 self.state(VIVS_DE_PE_CONTROL, YUV_TO_RGB_601);
             }
             self.blend_block(blend, src.has_alpha);
-            self.state(VIVS_DE_STRETCH_FACTOR_LOW, VIVS_DE_STRETCH_FACTOR_LOW_X(h.step));
-            self.state(VIVS_DE_STRETCH_FACTOR_HIGH, VIVS_DE_STRETCH_FACTOR_HIGH_Y(v.step));
+            self.state(
+                VIVS_DE_STRETCH_FACTOR_LOW,
+                VIVS_DE_STRETCH_FACTOR_LOW_X(h.step),
+            );
+            self.state(
+                VIVS_DE_STRETCH_FACTOR_HIGH,
+                VIVS_DE_STRETCH_FACTOR_HIGH_Y(v.step),
+            );
             let (l, t) = (bounds.x as u32, bounds.y as u32);
             let (r, b) = ((bounds.x + bounds.w) as u32, (bounds.y + bounds.h) as u32);
             self.state(
@@ -575,7 +601,12 @@ impl CmdBuf {
 
     /// Clip: writes are limited to `c` (bottom-right exclusive).
     fn clip(&mut self, c: &Rect) {
-        let (x, y, x2, y2) = (c.x as u32, c.y as u32, (c.x + c.w) as u32, (c.y + c.h) as u32);
+        let (x, y, x2, y2) = (
+            c.x as u32,
+            c.y as u32,
+            (c.x + c.w) as u32,
+            (c.y + c.h) as u32,
+        );
         self.state(
             VIVS_DE_CLIP_TOP_LEFT,
             VIVS_DE_CLIP_TOP_LEFT_X(x) | VIVS_DE_CLIP_TOP_LEFT_Y(y),
@@ -698,7 +729,10 @@ impl CmdBuf {
                 | VIVS_DE_SRC_CONFIG_SOURCE_FORMAT(src.format)
                 | VIVS_DE_SRC_CONFIG_TILED_DISABLE,
         );
-        self.state(VIVS_DE_SRC_EX_CONFIG, VIVS_DE_SRC_EX_CONFIG_SUPER_TILED_DISABLE);
+        self.state(
+            VIVS_DE_SRC_EX_CONFIG,
+            VIVS_DE_SRC_EX_CONFIG_SUPER_TILED_DISABLE,
+        );
         debug_assert_eq!(
             (src.u.is_some(), src.v.is_some()),
             match src.format {
@@ -712,21 +746,38 @@ impl CmdBuf {
         if let Some(u) = src.u {
             debug_assert!(u.stride.is_multiple_of(4) && u.offset.is_multiple_of(4));
             self.reloc(VIVS_DE_UPLANE_ADDRESS, u.bo, u.offset, false);
-            self.state(VIVS_DE_UPLANE_STRIDE, VIVS_DE_UPLANE_STRIDE_STRIDE(u.stride));
+            self.state(
+                VIVS_DE_UPLANE_STRIDE,
+                VIVS_DE_UPLANE_STRIDE_STRIDE(u.stride),
+            );
         }
         if let Some(v) = src.v {
             debug_assert!(v.stride.is_multiple_of(4) && v.offset.is_multiple_of(4));
             self.reloc(VIVS_DE_VPLANE_ADDRESS, v.bo, v.offset, false);
-            self.state(VIVS_DE_VPLANE_STRIDE, VIVS_DE_VPLANE_STRIDE_STRIDE(v.stride));
+            self.state(
+                VIVS_DE_VPLANE_STRIDE,
+                VIVS_DE_VPLANE_STRIDE_STRIDE(v.stride),
+            );
         }
     }
 
     /// One VR draw of target window `w`, its first pixel sampling `(ox, oy)`.
     fn vr_kick(&mut self, ox: u32, oy: u32, w: &Rect) {
         debug_assert!(!w.is_empty() && w.x >= 0 && w.y >= 0);
-        let (x, y, x2, y2) = (w.x as u32, w.y as u32, (w.x + w.w) as u32, (w.y + w.h) as u32);
-        self.state(VIVS_DE_VR_SOURCE_ORIGIN_LOW, VIVS_DE_VR_SOURCE_ORIGIN_LOW_X(ox));
-        self.state(VIVS_DE_VR_SOURCE_ORIGIN_HIGH, VIVS_DE_VR_SOURCE_ORIGIN_HIGH_Y(oy));
+        let (x, y, x2, y2) = (
+            w.x as u32,
+            w.y as u32,
+            (w.x + w.w) as u32,
+            (w.y + w.h) as u32,
+        );
+        self.state(
+            VIVS_DE_VR_SOURCE_ORIGIN_LOW,
+            VIVS_DE_VR_SOURCE_ORIGIN_LOW_X(ox),
+        );
+        self.state(
+            VIVS_DE_VR_SOURCE_ORIGIN_HIGH,
+            VIVS_DE_VR_SOURCE_ORIGIN_HIGH_Y(oy),
+        );
         self.state(
             VIVS_DE_VR_TARGET_WINDOW_LOW,
             VIVS_DE_VR_TARGET_WINDOW_LOW_LEFT(x) | VIVS_DE_VR_TARGET_WINDOW_LOW_TOP(y),
@@ -745,7 +796,10 @@ impl CmdBuf {
             VIVS_DE_SRC_ORIGIN,
             VIVS_DE_SRC_ORIGIN_X(x) | VIVS_DE_SRC_ORIGIN_Y(y),
         );
-        self.state(VIVS_DE_SRC_SIZE, VIVS_DE_SRC_SIZE_X(w) | VIVS_DE_SRC_SIZE_Y(h));
+        self.state(
+            VIVS_DE_SRC_SIZE,
+            VIVS_DE_SRC_SIZE_X(w) | VIVS_DE_SRC_SIZE_Y(h),
+        );
     }
 
     /// Every blend and colour-multiply register, every op. The colour-multiply stage
@@ -794,7 +848,12 @@ impl CmdBuf {
                 )
             }
         };
-        self.blend_regs(BlendRegs { control, global, modes, multiply });
+        self.blend_regs(BlendRegs {
+            control,
+            global,
+            modes,
+            multiply,
+        });
     }
 
     fn blend_regs(&mut self, r: BlendRegs) {
@@ -810,13 +869,19 @@ impl CmdBuf {
         for chunk in rects.chunks(DRAW_2D_MAX) {
             // The count field is 8 bits wide; 256 is encoded as 0.
             self.push(
-                VIV_FE_DRAW_2D_HEADER_OP_DRAW_2D | VIV_FE_DRAW_2D_HEADER_COUNT(chunk.len() as u32 & 0xff),
+                VIV_FE_DRAW_2D_HEADER_OP_DRAW_2D
+                    | VIV_FE_DRAW_2D_HEADER_COUNT(chunk.len() as u32 & 0xff),
             );
             // Pad so the rects stay 64-bit aligned.
             self.push(0xdead_beef);
             for r in chunk {
                 debug_assert!(!r.is_empty() && r.x >= 0 && r.y >= 0);
-                let (x, y, x2, y2) = (r.x as u32, r.y as u32, (r.x + r.w) as u32, (r.y + r.h) as u32);
+                let (x, y, x2, y2) = (
+                    r.x as u32,
+                    r.y as u32,
+                    (r.x + r.w) as u32,
+                    (r.y + r.h) as u32,
+                );
                 self.push(VIV_FE_DRAW_2D_TOP_LEFT_X(x) | VIV_FE_DRAW_2D_TOP_LEFT_Y(y));
                 self.push(VIV_FE_DRAW_2D_BOTTOM_RIGHT_X(x2) | VIV_FE_DRAW_2D_BOTTOM_RIGHT_Y(y2));
             }
@@ -849,10 +914,13 @@ impl CmdBuf {
         self.state(VIVS_GL_FLUSH_CACHE, VIVS_GL_FLUSH_CACHE_PE2D);
         self.state(
             VIVS_GL_SEMAPHORE_TOKEN,
-            VIVS_GL_SEMAPHORE_TOKEN_FROM(SYNC_RECIPIENT_FE) | VIVS_GL_SEMAPHORE_TOKEN_TO(SYNC_RECIPIENT_PE),
+            VIVS_GL_SEMAPHORE_TOKEN_FROM(SYNC_RECIPIENT_FE)
+                | VIVS_GL_SEMAPHORE_TOKEN_TO(SYNC_RECIPIENT_PE),
         );
         self.push(VIV_FE_STALL_HEADER_OP_STALL);
-        self.push(VIV_FE_STALL_TOKEN_FROM(SYNC_RECIPIENT_FE) | VIV_FE_STALL_TOKEN_TO(SYNC_RECIPIENT_PE));
+        self.push(
+            VIV_FE_STALL_TOKEN_FROM(SYNC_RECIPIENT_FE) | VIV_FE_STALL_TOKEN_TO(SYNC_RECIPIENT_PE),
+        );
     }
 }
 
@@ -942,7 +1010,9 @@ mod tests {
                     i += 2 + 2 * n;
                 }
                 9 => {
-                    out.push(Cmd::Stall { token: words[i + 1] });
+                    out.push(Cmd::Stall {
+                        token: words[i + 1],
+                    });
                     i += 2;
                 }
                 op => panic!("unknown opcode {op} at word {}", base + i),
@@ -966,7 +1036,9 @@ mod tests {
     fn writes(cmds: &[Cmd], addr: u32) -> Vec<u32> {
         cmds.iter()
             .flat_map(|c| match c {
-                Cmd::State { addr: a, values, .. } => values
+                Cmd::State {
+                    addr: a, values, ..
+                } => values
                     .iter()
                     .enumerate()
                     .filter(|(k, _)| *a + 4 * *k as u32 == addr)
@@ -1084,7 +1156,11 @@ mod tests {
                 "op {op}"
             );
             assert_eq!(last_write(&cmds, VIVS_DE_ROT_ANGLE), 0, "op {op}");
-            assert_eq!(writes(&cmds, VIVS_DE_COLOR_MULTIPLY_MODES).len(), 1, "op {op}");
+            assert_eq!(
+                writes(&cmds, VIVS_DE_COLOR_MULTIPLY_MODES).len(),
+                1,
+                "op {op}"
+            );
             assert_eq!(writes(&cmds, VIVS_DE_ALPHA_CONTROL).len(), 1, "op {op}");
             assert_eq!(
                 last_write(&cmds, VIVS_GL_FLUSH_CACHE),
@@ -1104,7 +1180,9 @@ mod tests {
     #[test]
     fn draw_rects_splits_at_256() {
         let mut c = CmdBuf::new_for_test();
-        let rects: Vec<Rect> = (0..600).map(|i| Rect::new(i % 100, i / 100, 1, 1)).collect();
+        let rects: Vec<Rect> = (0..600)
+            .map(|i| Rect::new(i % 100, i / 100, 1, 1))
+            .collect();
         c.clear(&dst(), 0xffff_ffff, &rects);
         assert_eq!(c.op_ends.len(), 1);
         let cmds = decode_op(&c, 0);
@@ -1171,7 +1249,11 @@ mod tests {
             let at: Vec<usize> = cmds
                 .iter()
                 .filter_map(|c| match c {
-                    Cmd::State { at, addr: a, values } if *a == addr => {
+                    Cmd::State {
+                        at,
+                        addr: a,
+                        values,
+                    } if *a == addr => {
                         assert_eq!(values.len(), 1);
                         Some(*at + 1)
                     }
@@ -1250,7 +1332,11 @@ mod tests {
         let pairs: Vec<(Rect, Rect)> = rects(64, 64).into_iter().map(|r| (r, r)).collect();
         type Call<'a> = (&'a str, bool, Box<dyn Fn(&mut CmdBuf) + 'a>);
         let calls: [Call<'_>; 4] = [
-            ("clear", false, Box::new(|c| c.clear(&d, 0xff00_00ff, &fills))),
+            (
+                "clear",
+                false,
+                Box::new(|c| c.clear(&d, 0xff00_00ff, &fills)),
+            ),
             (
                 "blit",
                 false,
@@ -1286,11 +1372,17 @@ mod tests {
             call(&mut c);
             assert_eq!(c.op_ends.len(), N.div_ceil(OP_RECTS_MAX), "{name}");
             let drawn = per_op(&c, *vr);
-            assert!(drawn.iter().all(|&n| n <= OP_RECTS_MAX), "{name}: {drawn:?}");
+            assert!(
+                drawn.iter().all(|&n| n <= OP_RECTS_MAX),
+                "{name}: {drawn:?}"
+            );
             assert_eq!(drawn.iter().sum::<usize>(), N, "{name}");
             // Even a full op of the costliest kind fits one submit, so no range is over the limit.
             let ranges = c.split_ops(limit);
-            assert!(ranges.iter().all(|r| r.len() <= limit), "{name}: {ranges:?}");
+            assert!(
+                ranges.iter().all(|r| r.len() <= limit),
+                "{name}: {ranges:?}"
+            );
             assert_eq!(ranges.first().map(|r| r.start), Some(0), "{name}");
             assert!(
                 ranges.windows(2).all(|w| w[0].end == w[1].start),
@@ -1416,7 +1508,11 @@ mod tests {
 
         // Clear: (-5,-5,10,10) on a 100x80 target draws (0,0)-(5,5).
         let mut c = CmdBuf::new_for_test();
-        c.clear(&dst(), 0, &[Rect::new(-5, -5, 10, 10), Rect::new(95, 75, 10, 10)]);
+        c.clear(
+            &dst(),
+            0,
+            &[Rect::new(-5, -5, 10, 10), Rect::new(95, 75, 10, 10)],
+        );
         assert_eq!(
             all_draws(&decode(&c.words, 0)),
             vec![(xy(0, 0), xy(5, 5)), (xy(95, 75), xy(100, 80))]
@@ -1435,7 +1531,10 @@ mod tests {
             ],
         );
         let cmds = decode(&c.words, 0);
-        assert_eq!(writes(&cmds, VIVS_DE_SRC_ORIGIN), vec![xy(14, 26), xy(50, 0)]);
+        assert_eq!(
+            writes(&cmds, VIVS_DE_SRC_ORIGIN),
+            vec![xy(14, 26), xy(50, 0)]
+        );
         assert_eq!(writes(&cmds, VIVS_DE_SRC_SIZE), vec![xy(26, 24), xy(14, 8)]);
         assert_eq!(
             all_draws(&cmds),
@@ -1518,7 +1617,9 @@ mod tests {
     fn loads_at(cmds: &[Cmd], addr: u32) -> Vec<Vec<u32>> {
         cmds.iter()
             .filter_map(|c| match c {
-                Cmd::State { addr: a, values, .. } if *a == addr => Some(values.clone()),
+                Cmd::State {
+                    addr: a, values, ..
+                } if *a == addr => Some(values.clone()),
                 _ => None,
             })
             .collect()
@@ -1560,13 +1661,19 @@ mod tests {
             loads_at(&cmds, VIVS_DE_HORI_FILTER_KERNEL(0)),
             vec![kernel.clone()]
         );
-        assert_eq!(loads_at(&cmds, VIVS_DE_VERTI_FILTER_KERNEL(0)), vec![kernel]);
+        assert_eq!(
+            loads_at(&cmds, VIVS_DE_VERTI_FILTER_KERNEL(0)),
+            vec![kernel]
+        );
         assert_eq!(writes(&cmds, VIVS_DE_STRETCH_FACTOR_LOW), vec![0x20000]);
         assert_eq!(writes(&cmds, VIVS_DE_STRETCH_FACTOR_HIGH), vec![0x20000]);
         assert_eq!(writes(&cmds, VIVS_DE_VR_SOURCE_ORIGIN_LOW), vec![0x10000]);
         assert_eq!(writes(&cmds, VIVS_DE_VR_SOURCE_ORIGIN_HIGH), vec![0x10000]);
         assert_eq!(writes(&cmds, VIVS_DE_VR_TARGET_WINDOW_LOW), vec![xy(0, 0)]);
-        assert_eq!(writes(&cmds, VIVS_DE_VR_TARGET_WINDOW_HIGH), vec![xy(32, 32)]);
+        assert_eq!(
+            writes(&cmds, VIVS_DE_VR_TARGET_WINDOW_HIGH),
+            vec![xy(32, 32)]
+        );
         // A LINEAR VR source: no tiling bits, no rotation; no DRAW_2D (the VR kick draws).
         let src_cfg = last_write(&cmds, VIVS_DE_SRC_CONFIG);
         assert_eq!(src_cfg & VIVS_DE_SRC_CONFIG_TILED__MASK, 0);
@@ -1585,7 +1692,10 @@ mod tests {
         assert_eq!(writes(&cmds, VIVS_DE_TILE_CONFIG), vec![2]);
         assert_eq!(writes(&cmds, VIVS_DE_ALPHA_CONTROL).len(), 1);
         assert_eq!(writes(&cmds, VIVS_DE_COLOR_MULTIPLY_MODES).len(), 1);
-        assert_eq!(writes(&cmds, VIVS_GL_FLUSH_CACHE), vec![VIVS_GL_FLUSH_CACHE_PE2D]);
+        assert_eq!(
+            writes(&cmds, VIVS_GL_FLUSH_CACHE),
+            vec![VIVS_GL_FLUSH_CACHE_PE2D]
+        );
         assert!(matches!(cmds.last(), Some(Cmd::Stall { .. })));
         // Source read, target written.
         assert_eq!(
@@ -1686,7 +1796,10 @@ mod tests {
         );
         // Each window's origin is the full rect's origin advanced by whole steps, so seams
         // between windows sample exactly as one window would.
-        let (ox, oy) = (((4.0 + 0.25) * 65536.0) as u32, ((6.0 + 0.25) * 65536.0) as u32);
+        let (ox, oy) = (
+            ((4.0 + 0.25) * 65536.0) as u32,
+            ((6.0 + 0.25) * 65536.0) as u32,
+        );
         assert_eq!(
             writes(&cmds, VIVS_DE_VR_SOURCE_ORIGIN_LOW),
             vec![ox, ox + 30 * 0x8000, ox]
@@ -1710,7 +1823,10 @@ mod tests {
         );
         let cmds = decode(&c.words, 0);
         assert_eq!(writes(&cmds, VIVS_DE_VR_TARGET_WINDOW_LOW), vec![xy(0, 0)]);
-        assert_eq!(writes(&cmds, VIVS_DE_VR_TARGET_WINDOW_HIGH), vec![xy(100, 80)]);
+        assert_eq!(
+            writes(&cmds, VIVS_DE_VR_TARGET_WINDOW_HIGH),
+            vec![xy(100, 80)]
+        );
         assert_eq!(
             writes(&cmds, VIVS_DE_VR_SOURCE_ORIGIN_LOW),
             vec![0x4000 + 10 * 0x8000]
@@ -1769,7 +1885,15 @@ mod tests {
             s.bounds(),
             &w,
         );
-        c.filter(&dst(), &s, Blend::Copy, full, w[0], Rect::new(64, 0, 4, 4), &w);
+        c.filter(
+            &dst(),
+            &s,
+            Blend::Copy,
+            full,
+            w[0],
+            Rect::new(64, 0, 4, 4),
+            &w,
+        );
         assert!(c.words.is_empty() && c.op_ends.is_empty() && c.relocs.is_empty());
     }
 
@@ -1864,8 +1988,8 @@ mod tests {
                 | VIV_FE_LOAD_STATE_HEADER_COUNT(1)
                 | VIV_FE_LOAD_STATE_HEADER_OFFSET(addr >> 2)
         };
-        let token =
-            VIVS_GL_SEMAPHORE_TOKEN_FROM(SYNC_RECIPIENT_FE) | VIVS_GL_SEMAPHORE_TOKEN_TO(SYNC_RECIPIENT_PE);
+        let token = VIVS_GL_SEMAPHORE_TOKEN_FROM(SYNC_RECIPIENT_FE)
+            | VIVS_GL_SEMAPHORE_TOKEN_TO(SYNC_RECIPIENT_PE);
         vec![
             ls(4),
             0,
@@ -1937,7 +2061,10 @@ mod tests {
             ];
             assert!(words.ends_with(&flush), "op {op}");
             let cmds = decode_op(&c, op);
-            assert!(!cmds.iter().any(|c| matches!(c, Cmd::Stall { .. })), "op {op}");
+            assert!(
+                !cmds.iter().any(|c| matches!(c, Cmd::Stall { .. })),
+                "op {op}"
+            );
             assert!(writes(&cmds, 4).is_empty(), "op {op}");
         }
         // The barrier keeps the stream 64-bit aligned.
@@ -2006,7 +2133,12 @@ mod tests {
         let mut c = CmdBuf::new_for_test();
         let mut a8 = src(Tiling::Linear);
         a8.format = DE_FORMAT_A8;
-        let regs = BlendRegs { control: 1, global: 0x8040_2010, modes: 0x1234, multiply: 0x0201 };
+        let regs = BlendRegs {
+            control: 1,
+            global: 0x8040_2010,
+            modes: 0x1234,
+            multiply: 0x0201,
+        };
         c.blit_with(&dst(), &a8, regs, &[(R, R)]);
         assert_eq!(c.op_ends.len(), 1);
         let cmds = decode_op(&c, 0);
@@ -2039,7 +2171,10 @@ mod tests {
             last_write(&cmds, VIVS_DE_COLOR_MULTIPLY_MODES),
             VIVS_DE_COLOR_MULTIPLY_MODES_SRC_PREMULTIPLY_ENABLE
         );
-        assert_eq!(last_write(&cmds, VIVS_DE_ALPHA_CONTROL), VIVS_DE_ALPHA_CONTROL_ENABLE_ON);
+        assert_eq!(
+            last_write(&cmds, VIVS_DE_ALPHA_CONTROL),
+            VIVS_DE_ALPHA_CONTROL_ENABLE_ON
+        );
     }
 
     // --- YUV sources ----------------------------------------------------------------------------
@@ -2134,7 +2269,10 @@ mod tests {
             DE_FORMAT_NV12 & 0xf
         );
         assert_eq!(reloc_of(&c, &cmds, VIVS_DE_SRC_ADDRESS), (BoId(1), 0));
-        assert_eq!(reloc_of(&c, &cmds, VIVS_DE_UPLANE_ADDRESS), (BoId(1), 64 * 48));
+        assert_eq!(
+            reloc_of(&c, &cmds, VIVS_DE_UPLANE_ADDRESS),
+            (BoId(1), 64 * 48)
+        );
         assert_eq!(writes(&cmds, VIVS_DE_UPLANE_STRIDE), vec![64]);
         assert!(writes(&cmds, VIVS_DE_VPLANE_ADDRESS).is_empty());
         assert!(writes(&cmds, VIVS_DE_VPLANE_STRIDE).is_empty());
@@ -2142,7 +2280,8 @@ mod tests {
         assert!(last_index(&cmds, VIVS_DE_PE_CONTROL) > last_index(&cmds, VIVS_DE_DEST_CONFIG));
         // Blended as XRGB: the source alpha is never read.
         assert_eq!(
-            last_write(&cmds, VIVS_DE_ALPHA_MODES) & VIVS_DE_ALPHA_MODES_GLOBAL_SRC_ALPHA_MODE__MASK,
+            last_write(&cmds, VIVS_DE_ALPHA_MODES)
+                & VIVS_DE_ALPHA_MODES_GLOBAL_SRC_ALPHA_MODE__MASK,
             VIVS_DE_ALPHA_MODES_GLOBAL_SRC_ALPHA_MODE_GLOBAL
         );
         assert_eq!(kicks(&cmds).len(), 1);
@@ -2157,9 +2296,15 @@ mod tests {
                 last_write(&cmds, VIVS_DE_SRC_CONFIG) & VIVS_DE_SRC_CONFIG_SOURCE_FORMAT__MASK,
                 VIVS_DE_SRC_CONFIG_SOURCE_FORMAT(DE_FORMAT_YV12)
             );
-            assert_eq!(reloc_of(&c, &cmds, VIVS_DE_UPLANE_ADDRESS), (u.bo, u.offset));
+            assert_eq!(
+                reloc_of(&c, &cmds, VIVS_DE_UPLANE_ADDRESS),
+                (u.bo, u.offset)
+            );
             assert_eq!(writes(&cmds, VIVS_DE_UPLANE_STRIDE), vec![u.stride]);
-            assert_eq!(reloc_of(&c, &cmds, VIVS_DE_VPLANE_ADDRESS), (v.bo, v.offset));
+            assert_eq!(
+                reloc_of(&c, &cmds, VIVS_DE_VPLANE_ADDRESS),
+                (v.bo, v.offset)
+            );
             assert_eq!(writes(&cmds, VIVS_DE_VPLANE_STRIDE), vec![v.stride]);
             assert_eq!(last_write(&cmds, VIVS_DE_PE_CONTROL), YUV_CSC);
         }
@@ -2209,6 +2354,7 @@ mod tests {
     }
 
     /// BIT_BLT and STRETCH never read a YUV source.
+    #[allow(clippy::type_complexity)]
     fn yuv_bitblt_ops() -> Vec<(&'static str, fn(&mut CmdBuf, &SurfDesc))> {
         vec![
             ("blit", |c, s| c.blit(&dst(), s, Blend::Copy, &[(R, R)])),

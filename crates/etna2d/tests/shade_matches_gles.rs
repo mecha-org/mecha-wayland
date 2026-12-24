@@ -12,7 +12,10 @@ use render::{Command, Pass, Queue};
 struct Lcg(u64);
 impl Lcg {
     fn next(&mut self) -> u32 {
-        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         (self.0 >> 33) as u32
     }
     fn f(&mut self) -> f32 {
@@ -40,7 +43,17 @@ fn shade_matches_gles() {
         .map(|_| {
             let (w, h) = (6 + rng.pick(20), 6 + rng.pick(20));
             let pixels = (0..w * h).map(|_| rng.pick(256) as u8).collect();
-            let id = atlas.insert(Class::Icon, &Bitmap { width: w, height: h, format: Format::R8, pixels }).unwrap();
+            let id = atlas
+                .insert(
+                    Class::Icon,
+                    &Bitmap {
+                        width: w,
+                        height: h,
+                        format: Format::R8,
+                        pixels,
+                    },
+                )
+                .unwrap();
             atlas.sprite(id).tile
         })
         .collect();
@@ -48,7 +61,17 @@ fn shade_matches_gles() {
         .map(|_| {
             let (w, h) = (10 + rng.pick(40), 10 + rng.pick(40));
             let pixels = (0..w * h * 4).map(|_| rng.pick(256) as u8).collect();
-            let id = atlas.insert(Class::Image, &Bitmap { width: w, height: h, format: Format::Rgba8, pixels }).unwrap();
+            let id = atlas
+                .insert(
+                    Class::Image,
+                    &Bitmap {
+                        width: w,
+                        height: h,
+                        format: Format::Rgba8,
+                        pixels,
+                    },
+                )
+                .unwrap();
             atlas.sprite(id).tile
         })
         .collect();
@@ -59,21 +82,38 @@ fn shade_matches_gles() {
     let mut cmds = Vec::new();
     for i in 0..n {
         let (cx, cy) = ((i as i32 % per_row) * CELL, (i as i32 / per_row) * CELL);
-        let col = |r: &mut Lcg| Color::rgba(r.f(), r.f(), r.f(), if r.pick(3) == 0 { r.f() } else { 1.0 });
+        let col = |r: &mut Lcg| {
+            Color::rgba(
+                r.f(),
+                r.f(),
+                r.f(),
+                if r.pick(3) == 0 { r.f() } else { 1.0 },
+            )
+        };
         let kind = rng.pick(4);
         let opaque = kind < 2 && rng.pick(3) == 0;
         let (x, y) = (cx + 2 + rng.pick(6) as i32, cy + 2 + rng.pick(6) as i32);
         // Sizes in thirds of a pixel, as at scale 3.
-        let (w, h) = (6.0 + rng.pick(130) as f32 / 3.0, 6.0 + rng.pick(130) as f32 / 3.0);
+        let (w, h) = (
+            6.0 + rng.pick(130) as f32 / 3.0,
+            6.0 + rng.pick(130) as f32 / 3.0,
+        );
         let mut c = Command {
             rect: Rect::new(x as f32, y as f32, w, h),
             z: 2.0 * i as f32,
             color: col(&mut rng),
             border_color: Color::TRANSPARENT,
-            background: if opaque { Color::rgba(rng.f(), rng.f(), rng.f(), 1.0) } else { Color::TRANSPARENT },
+            background: if opaque {
+                Color::rgba(rng.f(), rng.f(), rng.f(), 1.0)
+            } else {
+                Color::TRANSPARENT
+            },
             radii: Corners::all(0.0),
             border: Insets::all(0.0),
-            tile: atlas::AtlasTile { atlas: atlas::AtlasId(0), bounds: Rect::ZERO },
+            tile: atlas::AtlasTile {
+                atlas: atlas::AtlasId(0),
+                bounds: Rect::ZERO,
+            },
             flags: 0,
             clip: Rect::new(cx as f32, cy as f32, CELL as f32, CELL as f32),
         };
@@ -84,7 +124,12 @@ fn shade_matches_gles() {
                     let r = (rng.pick(13) as f32).min(w.min(h) / 2.0);
                     c.radii = Corners::new(r, rng.pick(2) as f32 * r, r, r);
                     if rng.pick(2) == 0 {
-                        c.border = Insets::new(rng.pick(5) as f32, rng.pick(5) as f32, rng.pick(5) as f32, rng.pick(5) as f32);
+                        c.border = Insets::new(
+                            rng.pick(5) as f32,
+                            rng.pick(5) as f32,
+                            rng.pick(5) as f32,
+                            rng.pick(5) as f32,
+                        );
                         c.border_color = col(&mut rng);
                     }
                 }
@@ -103,7 +148,8 @@ fn shade_matches_gles() {
                 c.color = Color::rgba(1.0, 1.0, 1.0, 1.0);
                 let r = rng.pick(10) as f32;
                 c.radii = Corners::all(r.min(t.bounds.width().min(t.bounds.height()) / 2.0));
-                c.flags = Command::pack(Command::IMAGE, false, rng.pick(3) == 0, 0.3 + 0.7 * rng.f());
+                c.flags =
+                    Command::pack(Command::IMAGE, false, rng.pick(3) == 0, 0.3 + 0.7 * rng.f());
             }
         }
         cmds.push(c);
@@ -117,8 +163,14 @@ fn shade_matches_gles() {
         depth: 2.0 * n as f32 + 2.0,
         scissor: vec![whole],
         copy: Vec::new(),
-        opaque: Pass { scissor: vec![whole], commands: opaque.into_iter().copied().collect() },
-        translucent: Pass { scissor: vec![whole], commands: translucent.into_iter().copied().collect() },
+        opaque: Pass {
+            scissor: vec![whole],
+            commands: opaque.into_iter().copied().collect(),
+        },
+        translucent: Pass {
+            scissor: vec![whole],
+            commands: translucent.into_iter().copied().collect(),
+        },
     };
     let target = dev.target(SIDE, SIDE, &[]);
     dev.draw(&target, &queue);
@@ -151,26 +203,46 @@ fn shade_matches_gles() {
             for px in cl.x() as i32..(cl.x() + cl.width()) as i32 {
                 let r = c.rect;
                 // Outside the rect GLES rasterises nothing; the clear stays.
-                let inside = (px as f32) + 0.5 > r.x() && (px as f32) + 0.5 < r.right() && (py as f32) + 0.5 > r.y() && (py as f32) + 0.5 < r.bottom();
-                let want = if inside { shade(c, px, py, &sample) } else { [0, 0, 0, 0] };
+                let inside = (px as f32) + 0.5 > r.x()
+                    && (px as f32) + 0.5 < r.right()
+                    && (py as f32) + 0.5 > r.y()
+                    && (py as f32) + 0.5 < r.bottom();
+                let want = if inside {
+                    shade(c, px, py, &sample)
+                } else {
+                    [0, 0, 0, 0]
+                };
                 let o = ((py as u32 * SIDE + px as u32) * 4) as usize;
                 for ch in 0..3 {
                     let e = got[o + ch].abs_diff(want[ch]);
                     hist[k][e as usize] += 1;
                     if e > worst[k] {
                         worst[k] = e;
-                        examples.push(format!("{kind:?} px ({px},{py}) ch{ch} gles {} shade {} cmd {:?}", got[o + ch], want[ch], c));
+                        examples.push(format!(
+                            "{kind:?} px ({px},{py}) ch{ch} gles {} shade {} cmd {:?}",
+                            got[o + ch],
+                            want[ch],
+                            c
+                        ));
                     }
                 }
             }
         }
     }
     for (k, name) in ["Fill", "Sprite", "Image", "Box"].iter().enumerate() {
-        let nz: Vec<String> = hist[k].iter().enumerate().filter(|(_, n)| **n > 0).map(|(e, n)| format!("{e}:{n}")).collect();
+        let nz: Vec<String> = hist[k]
+            .iter()
+            .enumerate()
+            .filter(|(_, n)| **n > 0)
+            .map(|(e, n)| format!("{e}:{n}"))
+            .collect();
         println!("SHADE {name}: max {} hist {}", worst[k], nz.join(" "));
     }
     for e in examples.iter().rev().take(8) {
         println!("FINDING: {e}");
     }
-    assert!(worst.iter().all(|&w| w <= 2), "shade differs from GLES by more than 2: {worst:?}");
+    assert!(
+        worst.iter().all(|&w| w <= 2),
+        "shade differs from GLES by more than 2: {worst:?}"
+    );
 }

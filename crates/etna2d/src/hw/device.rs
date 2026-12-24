@@ -24,9 +24,15 @@ pub struct SyncFileFence(pub OwnedFd);
 impl SyncFileFence {
     /// Blocks until the job signals, at most `timeout_ms`; `false` on timeout.
     pub fn wait(&self, timeout_ms: i32) -> Result<bool, EtnaError> {
-        let ts = rustix::time::Timespec { tv_sec: (timeout_ms / 1000) as i64, tv_nsec: (timeout_ms % 1000) as i64 * 1_000_000 };
+        let ts = rustix::time::Timespec {
+            tv_sec: (timeout_ms / 1000) as i64,
+            tv_nsec: (timeout_ms % 1000) as i64 * 1_000_000,
+        };
         loop {
-            let mut fds = [rustix::event::PollFd::new(&self.0, rustix::event::PollFlags::IN)];
+            let mut fds = [rustix::event::PollFd::new(
+                &self.0,
+                rustix::event::PollFlags::IN,
+            )];
             match rustix::event::poll(&mut fds, Some(&ts)) {
                 Ok(n) => return Ok(n > 0),
                 Err(rustix::io::Errno::INTR) | Err(rustix::io::Errno::AGAIN) => continue,
@@ -54,7 +60,9 @@ pub const PREP_WRITE: u32 = ffi::DRM_ETNA_PREP_WRITE;
 /// Whether the render node `fd` belongs to the etnaviv driver, from
 /// `/sys/dev/char/MAJ:MIN/device/driver`.
 fn is_etnaviv(fd: BorrowedFd<'_>) -> bool {
-    let Ok(st) = rustix::fs::fstat(fd) else { return false };
+    let Ok(st) = rustix::fs::fstat(fd) else {
+        return false;
+    };
     let (maj, min) = (rustix::fs::major(st.st_rdev), rustix::fs::minor(st.st_rdev));
     std::fs::read_link(format!("/sys/dev/char/{maj}:{min}/device/driver"))
         .ok()
@@ -177,7 +185,10 @@ pub fn find_2d_device() -> Result<Option<Core2d>, EtnaError> {
         let dev = unsafe { (lib.etna_device_new_dup)(fd.as_raw_fd()) };
         if dev.is_null() {
             let err = EtnaError::Device("etna_device_new");
-            eprintln!("etna2d: probing {} failed ({err}), skipping it", path.display());
+            eprintln!(
+                "etna2d: probing {} failed ({err}), skipping it",
+                path.display()
+            );
             first_err.get_or_insert(err);
             continue;
         }
@@ -199,7 +210,10 @@ pub fn find_2d_device() -> Result<Option<Core2d>, EtnaError> {
             }
             Ok(None) => {}
             Err(err) => {
-                eprintln!("etna2d: probing {} failed ({err}), skipping it", path.display());
+                eprintln!(
+                    "etna2d: probing {} failed ({err}), skipping it",
+                    path.display()
+                );
                 first_err.get_or_insert(err);
             }
         }
@@ -259,7 +273,8 @@ impl Device {
             return Err(EtnaError::Device("etna_pipe_new"));
         }
         // SAFETY: pipe is live; no reset callback.
-        d.stream = unsafe { (lib.etna_cmd_stream_new)(d.pipe, STREAM_WORDS, None, ptr::null_mut()) };
+        d.stream =
+            unsafe { (lib.etna_cmd_stream_new)(d.pipe, STREAM_WORDS, None, ptr::null_mut()) };
         if d.stream.is_null() {
             return Err(EtnaError::Device("etna_cmd_stream_new"));
         }
@@ -267,27 +282,27 @@ impl Device {
     }
 
     /// The render node fd.
-        pub fn fd(&self) -> BorrowedFd<'_> {
+    pub fn fd(&self) -> BorrowedFd<'_> {
         self.fd.as_fd()
     }
 
     /// Core index on the render node.
-        pub fn core(&self) -> u32 {
+    pub fn core(&self) -> u32 {
         self.core
     }
 
     /// `ETNA_GPU_MODEL`, e.g. `0x520`.
-        pub fn model(&self) -> u32 {
+    pub fn model(&self) -> u32 {
         self.model
     }
 
     /// `ETNA_GPU_REVISION`, e.g. `0x5341`.
-        pub fn revision(&self) -> u32 {
+    pub fn revision(&self) -> u32 {
         self.revision
     }
 
     /// `ETNA_GPU_FEATURES_0..=6`.
-        pub fn features(&self) -> &[u64; 7] {
+    pub fn features(&self) -> &[u64; 7] {
         &self.features
     }
 
@@ -303,7 +318,10 @@ impl Device {
         }
         let mut prev = None;
         for r in &cmd.relocs {
-            if r.word >= cmd.words.len() || r.bo.0 >= cmd.bos.len() || prev.is_some_and(|p| r.word <= p) {
+            if r.word >= cmd.words.len()
+                || r.bo.0 >= cmd.bos.len()
+                || prev.is_some_and(|p| r.word <= p)
+            {
                 return Err(EtnaError::Unsupported("bad relocation"));
             }
             prev = Some(r.word);
@@ -322,7 +340,8 @@ impl Device {
                 Some(r) => {
                     let reloc = ffi::etna_reloc {
                         bo: cmd.bos[r.bo.0].ptr.as_ptr(),
-                        flags: ffi::ETNA_RELOC_READ | if r.write { ffi::ETNA_RELOC_WRITE } else { 0 },
+                        flags: ffi::ETNA_RELOC_READ
+                            | if r.write { ffi::ETNA_RELOC_WRITE } else { 0 },
                         offset: r.offset,
                     };
                     // SAFETY: emits the placeholder word at `offset` and records the bo; the bo is kept
@@ -399,10 +418,9 @@ fn reserve_fd0() {
         "/dev/null",
         rustix::fs::OFlags::RDWR | rustix::fs::OFlags::CLOEXEC,
         rustix::fs::Mode::empty(),
-    ) {
-        if fd.as_raw_fd() == 0 {
-            std::mem::forget(fd);
-        }
+    ) && fd.as_raw_fd() == 0
+    {
+        std::mem::forget(fd);
     }
 }
 
@@ -451,7 +469,11 @@ unsafe impl Send for Bo {}
 unsafe impl Sync for Bo {}
 
 impl Bo {
-    fn wrap(lib: &'static Lib, ptr: *mut ffi::etna_bo, what: &'static str) -> Result<Bo, EtnaError> {
+    fn wrap(
+        lib: &'static Lib,
+        ptr: *mut ffi::etna_bo,
+        what: &'static str,
+    ) -> Result<Bo, EtnaError> {
         let ptr = NonNull::new(ptr).ok_or(EtnaError::Device(what))?;
         // SAFETY: ptr is a live bo.
         let size = unsafe { (lib.etna_bo_size)(ptr.as_ptr()) };

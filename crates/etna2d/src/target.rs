@@ -3,10 +3,10 @@
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::sync::Arc;
 
+use crate::hw::EtnaError;
 use crate::hw::cmd::{CmdBuf, SurfDesc, Tiling};
 use crate::hw::device::{Bo, Device, PREP_READ};
 use crate::hw::regs::{DE_FORMAT_A8R8G8B8, DE_FORMAT_X8R8G8B8};
-use crate::hw::EtnaError;
 
 /// `DRM_FORMAT_XRGB8888`.
 pub const XRGB8888: u32 = 0x3432_5258;
@@ -37,7 +37,14 @@ impl Target {
         let bo = Arc::new(Bo::new(dev, stride * height.max(1))?);
         let fd = bo.dmabuf().ok_or(EtnaError::Device("etna_bo_dmabuf"))?;
         let fourcc = if alpha { ARGB8888 } else { XRGB8888 };
-        Ok(Target { bo, fd, width, height, stride, fourcc })
+        Ok(Target {
+            bo,
+            fd,
+            width,
+            height,
+            stride,
+            fourcc,
+        })
     }
     pub fn width(&self) -> u32 {
         self.width
@@ -53,7 +60,11 @@ impl Target {
         0
     }
     pub fn planes(&self) -> impl Iterator<Item = Plane<'_>> {
-        std::iter::once(Plane { fd: self.fd.as_fd(), offset: 0, stride: self.stride })
+        std::iter::once(Plane {
+            fd: self.fd.as_fd(),
+            offset: 0,
+            stride: self.stride,
+        })
     }
     /// The target as the 2D core writes it, its BO registered in `c`.
     pub fn desc(&self, c: &mut CmdBuf) -> SurfDesc {
@@ -64,7 +75,11 @@ impl Target {
             stride: self.stride,
             width: self.width,
             height: self.height,
-            format: if alpha { DE_FORMAT_A8R8G8B8 } else { DE_FORMAT_X8R8G8B8 },
+            format: if alpha {
+                DE_FORMAT_A8R8G8B8
+            } else {
+                DE_FORMAT_X8R8G8B8
+            },
             tiling: Tiling::Linear,
             has_alpha: alpha,
             u: None,
@@ -74,7 +89,8 @@ impl Target {
     fn bytes(&self, rows: u32) -> Vec<u8> {
         self.bo.cpu_prep(PREP_READ).expect("cpu_prep");
         // SAFETY: the BO is mapped for its whole size and holds `stride * height` bytes.
-        let s = unsafe { std::slice::from_raw_parts(self.bo.map(), (self.stride * rows) as usize) }.to_vec();
+        let s = unsafe { std::slice::from_raw_parts(self.bo.map(), (self.stride * rows) as usize) }
+            .to_vec();
         self.bo.cpu_fini();
         s
     }
@@ -84,7 +100,7 @@ impl Target {
         let alpha = self.fourcc == ARGB8888;
         let mut out = Vec::with_capacity((self.width * self.height * 4) as usize);
         for row in raw.chunks_exact(self.stride as usize) {
-            for p in row[..(self.width * 4) as usize].chunks_exact(4) {
+            for p in row[..(self.width * 4) as usize].as_chunks::<4>().0 {
                 out.extend_from_slice(&[p[2], p[1], p[0], if alpha { p[3] } else { 255 }]);
             }
         }

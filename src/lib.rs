@@ -18,6 +18,7 @@ pub mod prelude {
     pub use gles::prelude::*;
     pub use interactivity::prelude::*;
     pub use layout::prelude::*;
+    pub use navigation::prelude::*;
     pub use paint::prelude::*;
     pub use presentation::prelude::*;
     pub use render::prelude::*;

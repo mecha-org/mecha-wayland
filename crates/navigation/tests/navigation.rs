@@ -1,0 +1,558 @@
+//! Navigation end to end: keys, intents and presses in; focus, events and
+//! scrolling out.
+
+use animation::AnimationModule;
+use app::prelude::*;
+use atlas::prelude::*;
+use geometry::{Color, Insets, Point, Rect};
+use interactivity::prelude::*;
+use layout::prelude::*;
+use navigation::prelude::*;
+use paint::prelude::*;
+use scroll::prelude::*;
+use widgets::prelude::*;
+use window::prelude::*;
+
+/// What reached the app.
+#[derive(Default)]
+struct Log {
+    clicks: Vec<(NodeId, Point)>,
+    unhandled: Vec<NodeId>,
+    backs: Vec<NodeId>,
+    menus: Vec<NodeId>,
+}
+impl Resource for Log {}
+
+struct Fixture {
+    app: App,
+    win: NodeId,
+}
+
+/// A node that listens for the bubbling events.
+struct Listener;
+impl Build for Listener {
+    type Widget = Listener;
+}
+impl Widget for Listener {
+    type Builder = Listener;
+    fn build(b: Listener, me: Handle<Self>, s: &mut Spawner<'_, Self>) -> Self {
+        s.on::<NavBack>(me, |ctx, _| {
+            let target = ctx.target();
+            ctx.resource_mut::<Log>().backs.push(target);
+        });
+        s.on::<NavMenu>(me, |ctx, _| {
+            let target = ctx.target();
+            ctx.resource_mut::<Log>().menus.push(target);
+        });
+        b
+    }
+}
+
+/// A 400×400 window with the keyboard.
+fn fixture() -> Fixture {
+    let mut app = App::new();
+    app.add_module(LayoutModule)
+        .add_module(PaintModule)
+        .add_module(WindowModule)
+        .add_module(InteractivityModule)
+        .add_module(AnimationModule)
+        .add_module(ScrollModule)
+        .add_module(NavigationModule)
+        .init_resource::<Log>()
+        .system(|app: &mut App, e: &Emitted<Clicked>| {
+            let position = e.event.position;
+            let clicks = e.targets.iter().map(|&t| (t, position));
+            app.resource_mut::<Log>().clicks.extend(clicks);
+        })
+        .system(|app: &mut App, e: &BackUnhandled| {
+            app.resource_mut::<Log>().unhandled.push(e.0);
+        });
+    let mut f = Fixture {
+        win: app.root(),
+        app,
+    };
+    f.win = f.window();
+    f.app.resource_mut::<KeyboardWindow>().0 = Some(f.win);
+    f
+}
+
+fn sized(w: f32, h: f32) -> LayoutStyle {
+    LayoutStyle::default().size(px(w), px(h)).shrink(0.0)
+}
+
+fn at(x: f32, y: f32, w: f32, h: f32) -> LayoutStyle {
+    sized(w, h)
+        .absolute()
+        .inset(Insets::new(px(y), auto(), auto(), px(x)))
+}
+
+impl Fixture {
+    fn window(&mut self) -> NodeId {
+        let style = LayoutStyle::default().column().size(px(400.0), px(400.0));
+        self.app.spawn(self.app.root(), window().layout(style)).id()
+    }
+    fn group(&mut self, parent: NodeId, style: LayoutStyle, group: NavGroup) -> NodeId {
+        self.app
+            .spawn_with(parent, div().style(style), (group,))
+            .id()
+    }
+    fn item(&mut self, parent: NodeId, style: LayoutStyle) -> NodeId {
+        self.app
+            .spawn_with(
+                parent,
+                // Drawn, so a press lands on it.
+                div().style(style).background(Color::BLACK),
+                (NavItem(true),),
+            )
+            .id()
+    }
+    /// `n` items of 50×50 in `parent`.
+    fn items(&mut self, parent: NodeId, n: usize) -> Vec<NodeId> {
+        (0..n)
+            .map(|_| self.item(parent, sized(50.0, 50.0)))
+            .collect()
+    }
+    /// A row group of `n` items, across the window.
+    fn row(&mut self, n: usize) -> (NodeId, Vec<NodeId>) {
+        let style = LayoutStyle::default().row().height(px(50.0));
+        let row = self.group(self.win, style, NavGroup::row());
+        (row, self.items(row, n))
+    }
+    fn send(&mut self, intent: NavIntent) {
+        self.app.signal(intent);
+        self.app.flush();
+        self.app.tick();
+    }
+    fn go(&mut self, direction: NavDirection) -> Option<NodeId> {
+        self.send(NavIntent::Move(direction));
+        self.focused()
+    }
+    fn focus(&mut self, node: NodeId) {
+        self.app.signal(FocusItem(node));
+        self.app.tick();
+        self.app.tick();
+    }
+    /// Focus `node`, showing.
+    fn show(&mut self, node: NodeId) {
+        self.focus(node);
+        if !self.app.resource::<NavFocus>().is_visible() {
+            self.send(NavIntent::Move(Right));
+        }
+        assert_eq!(self.focused(), Some(node));
+    }
+    fn focused(&self) -> Option<NodeId> {
+        self.app.resource::<NavFocus>().focused(self.win)
+    }
+    fn key(&mut self, meaning: KeyMeaning) {
+        self.app.signal(KeyboardInput {
+            meaning,
+            state: KeyState::Pressed,
+            modifiers: Modifiers::default(),
+        });
+        self.app.flush();
+        self.app.tick();
+    }
+    fn tap(&mut self, x: f32, y: f32) {
+        for phase in [
+            ContactPhase::Moved,
+            ContactPhase::Pressed,
+            ContactPhase::Released,
+        ] {
+            self.app.signal(ContactInput {
+                window: self.win,
+                contact: ContactId::Touch(0),
+                phase,
+                position: Point::new(x, y),
+                time: 0,
+            });
+        }
+        self.app.flush();
+        self.app.tick();
+    }
+    fn hide(&mut self, node: NodeId) {
+        self.app.component_mut::<LayoutStyle>(node).unwrap().display = Display::Hidden;
+        self.app.tick();
+        self.app.tick();
+    }
+    fn log(&self) -> &Log {
+        self.app.resource::<Log>()
+    }
+    fn rect(&self, id: NodeId) -> Rect {
+        self.app.component::<ComputedLayout>(id).unwrap().rect
+    }
+    /// The nodes with a ring on them.
+    fn ringed(&self) -> Vec<NodeId> {
+        let app = &self.app;
+        app.descendants(app.root())
+            .filter(|&id| app.component::<PassInput>(id).unwrap().0)
+            .map(|ring| app.parent(ring).unwrap())
+            .collect()
+    }
+}
+
+use NavDirection::{Down, Left, Right, Up};
+
+#[test]
+fn the_first_intent_shows_the_focus_and_the_next_moves_it() {
+    let mut f = fixture();
+    let (_, items) = f.row(3);
+    f.app.tick();
+    assert_eq!(f.focused(), None);
+    assert_eq!(f.go(Right), Some(items[0]));
+    assert_eq!(f.go(Right), Some(items[1]));
+
+    f.tap(300.0, 300.0);
+    assert!(!f.app.resource::<NavFocus>().is_visible());
+    assert_eq!(f.ringed(), []);
+    f.send(NavIntent::Activate);
+    assert_eq!(f.log().clicks, [], "nothing unseen is activated");
+    assert_eq!(f.ringed(), [items[1]]);
+    assert_eq!(f.go(Right), Some(items[2]));
+}
+
+#[test]
+fn pressing_an_item_focuses_it_without_showing() {
+    let mut f = fixture();
+    let (_, items) = f.row(3);
+    f.app.tick();
+    f.tap(125.0, 25.0);
+    assert_eq!(f.focused(), Some(items[2]));
+    assert_eq!(f.ringed(), []);
+}
+
+#[test]
+fn activate_clicks_the_item_at_its_centre() {
+    let mut f = fixture();
+    let (_, items) = f.row(2);
+    f.show(items[1]);
+    f.key(KeyMeaning::Enter);
+    f.key(KeyMeaning::Text(" ".into()));
+    let click = (items[1], Point::new(75.0, 25.0));
+    assert_eq!(f.log().clicks, [click, click]);
+}
+
+#[test]
+fn a_group_passes_on_a_move_it_cannot_make() {
+    let mut f = fixture();
+    let (_, top) = f.row(3);
+    let (_, bottom) = f.row(3);
+    f.show(top[1]);
+    assert_eq!(f.go(Down), Some(bottom[1]), "nearest, never having been in");
+    assert_eq!(f.go(Right), Some(bottom[2]));
+    assert_eq!(f.go(Right), Some(bottom[2]), "nothing that way");
+    assert_eq!(f.go(Up), Some(top[1]), "remembered");
+    assert_eq!(f.go(Down), Some(bottom[2]), "remembered");
+}
+
+#[test]
+fn entry_rules_choose_the_member() {
+    let mut f = fixture();
+    let (_, top) = f.row(3);
+    let style = || LayoutStyle::default().row().height(px(50.0));
+    let first = f.group(f.win, style(), NavGroup::row().entry(NavEntry::First));
+    let firsts = f.items(first, 3);
+    let near = f.group(f.win, style(), NavGroup::row().entry(NavEntry::Nearest));
+    let nears = f.items(near, 3);
+    f.show(top[2]);
+    assert_eq!(f.go(Down), Some(firsts[0]));
+    assert_eq!(f.go(Right), Some(firsts[1]));
+    assert_eq!(f.go(Down), Some(nears[1]));
+    assert_eq!(f.go(Right), Some(nears[2]));
+    assert_eq!(f.go(Up), Some(firsts[0]), "first every time");
+    assert_eq!(f.go(Down), Some(nears[0]), "nearest every time");
+}
+
+#[test]
+fn an_empty_group_is_stepped_over() {
+    let mut f = fixture();
+    let (_, top) = f.row(1);
+    f.row(0);
+    let (_, bottom) = f.row(1);
+    f.show(top[0]);
+    assert_eq!(f.go(Down), Some(bottom[0]));
+}
+
+#[test]
+fn tab_goes_round_the_groups_with_items_of_their_own() {
+    let mut f = fixture();
+    let (_, a) = f.row(2);
+    let outer = f.group(f.win, LayoutStyle::default().column(), NavGroup::column());
+    let inner = f.group(outer, LayoutStyle::default().row(), NavGroup::row());
+    let b = f.items(inner, 2);
+    f.show(a[1]);
+    f.send(NavIntent::NextGroup);
+    assert_eq!(f.focused(), Some(b[0]), "`outer` has none itself");
+    f.send(NavIntent::NextGroup);
+    assert_eq!(f.focused(), Some(a[1]), "round, and remembered");
+    f.send(NavIntent::PreviousGroup);
+    assert_eq!(f.focused(), Some(b[0]));
+}
+
+#[test]
+fn a_removed_item_passes_the_focus_to_what_took_its_place() {
+    let mut f = fixture();
+    let (_, items) = f.row(4);
+    f.show(items[1]);
+    f.app.remove(items[1]);
+    f.app.tick();
+    f.app.tick();
+    assert_eq!(f.focused(), Some(items[2]));
+    assert_eq!(f.ringed(), [items[2]]);
+    f.show(items[3]);
+    f.app.remove(items[3]);
+    f.app.tick();
+    assert_eq!(f.focused(), Some(items[2]), "the last: the one before");
+}
+
+#[test]
+fn an_intent_right_after_a_removal_finds_the_new_place() {
+    let mut f = fixture();
+    let (_, items) = f.row(4);
+    f.show(items[1]);
+    f.app.remove(items[1]);
+    f.app.signal(NavIntent::Move(Right));
+    f.app.flush();
+    assert_eq!(f.focused(), Some(items[3]), "on from the third");
+}
+
+#[test]
+fn the_place_is_kept_current_as_siblings_come_and_go() {
+    let mut f = fixture();
+    let (row, items) = f.row(2);
+    f.show(items[1]);
+    // The item is first now, no longer second.
+    f.app.remove(items[0]);
+    f.app.tick();
+    let after = f.items(row, 2);
+    f.app.tick();
+    f.app.remove(items[1]);
+    f.app.tick();
+    assert_eq!(f.focused(), Some(after[0]));
+}
+
+#[test]
+fn hidden_and_disabled_items_lose_the_focus() {
+    let mut f = fixture();
+    let (_, items) = f.row(3);
+    let (bottom, others) = f.row(1);
+    f.show(items[0]);
+    f.hide(items[0]);
+    assert_eq!(f.focused(), Some(items[1]));
+    f.app.component_mut::<NavItem>(items[1]).unwrap().0 = false;
+    f.app.tick();
+    assert_eq!(f.focused(), Some(items[2]));
+    f.focus(others[0]);
+    f.hide(bottom);
+    assert_eq!(f.focused(), Some(items[2]), "with the whole group hidden");
+}
+
+#[test]
+fn emptying_the_window_drops_the_focus() {
+    let mut f = fixture();
+    let (row, items) = f.row(2);
+    f.show(items[0]);
+    f.app.remove(row);
+    f.app.tick();
+    assert_eq!(f.focused(), None);
+    f.send(NavIntent::Move(Right));
+    f.send(NavIntent::Activate);
+    assert_eq!(f.log().clicks, []);
+}
+
+#[test]
+fn a_modal_group_takes_the_focus_keeps_it_and_gives_it_back() {
+    let mut f = fixture();
+    let (_, items) = f.row(3);
+    f.show(items[1]);
+    let dialog = f.group(
+        f.win,
+        at(100.0, 200.0, 200.0, 50.0).row(),
+        NavGroup::row().modal(),
+    );
+    let buttons = f.items(dialog, 2);
+    f.app.tick();
+    assert_eq!(f.focused(), Some(buttons[0]));
+    assert_eq!(f.go(Up), Some(buttons[0]));
+    assert_eq!(f.go(Right), Some(buttons[1]));
+    f.send(NavIntent::NextGroup);
+    assert_eq!(f.focused(), Some(buttons[1]));
+    f.focus(items[0]);
+    assert_eq!(f.focused(), Some(buttons[1]), "not even by request");
+
+    f.app.remove(dialog);
+    f.app.tick();
+    assert_eq!(f.focused(), Some(items[1]));
+}
+
+#[test]
+fn each_window_keeps_its_own_focus() {
+    let mut f = fixture();
+    let (_, items) = f.row(3);
+    f.show(items[2]);
+    let (first, other) = (f.win, f.window());
+    f.win = other;
+    let (_, others) = f.row(2);
+    f.app.tick();
+    f.app.resource_mut::<KeyboardWindow>().0 = Some(other);
+    f.app.tick();
+    assert_eq!(f.ringed(), [], "the first window's no longer shows");
+    f.go(Right);
+    assert_eq!(f.focused(), Some(others[0]));
+    assert_eq!(f.ringed(), [others[0]]);
+
+    f.app.resource_mut::<KeyboardWindow>().0 = Some(first);
+    f.app.tick();
+    assert_eq!(f.ringed(), [items[2]]);
+    f.app.resource_mut::<KeyboardWindow>().0 = None;
+    f.send(NavIntent::Move(Left));
+    f.win = first;
+    assert_eq!(f.focused(), Some(items[2]), "no keyboard, no intents");
+}
+
+#[test]
+fn back_and_menu_go_to_the_nearest_listener() {
+    let mut f = fixture();
+    let (_, outside) = f.row(1);
+    let screen = f.app.spawn(f.win, Listener).id();
+    let inside = f.items(screen, 1);
+    f.show(outside[0]);
+    f.key(KeyMeaning::Escape);
+    assert_eq!(f.log().unhandled, [f.win]);
+    f.focus(inside[0]);
+    f.key(KeyMeaning::Escape);
+    f.key(KeyMeaning::Menu);
+    assert_eq!(f.log().backs, [screen]);
+    assert_eq!(f.log().menus, [screen]);
+    assert_eq!(f.log().unhandled, [f.win], "handled this time");
+}
+
+#[test]
+fn the_ring_fills_the_item_with_its_corners_and_takes_no_presses() {
+    let mut f = fixture();
+    let (row, _) = f.row(0);
+    let look = div()
+        .style(sized(80.0, 40.0))
+        .background(Color::BLACK)
+        .radius(8.0);
+    let item = f.app.spawn_with(row, look, (NavItem(true),)).id();
+    f.app.insert_resource(FocusRing {
+        color: Color::rgb(1.0, 0.0, 0.0),
+        width: 3.0,
+    });
+    f.show(item);
+    f.app.tick();
+    let ring = *f.app.children(item).unwrap().last().unwrap();
+    assert_eq!(f.rect(ring), f.rect(item));
+    let Paint::Quad(quad) = f.app.component::<Paint>(ring).unwrap() else {
+        panic!("a ring is a quad");
+    };
+    assert_eq!(quad.radii, Corners::all(8.0));
+    assert_eq!(quad.border, Insets::all(3.0));
+    assert_eq!(quad.border_color, Color::rgb(1.0, 0.0, 0.0));
+}
+
+#[test]
+fn focusing_scrolls_the_item_into_view() {
+    let mut f = fixture();
+    let list = f
+        .app
+        .spawn_with(
+            f.win,
+            scrollable().style(sized(100.0, 120.0).block()),
+            (NavGroup::column(),),
+        )
+        .id();
+    let items = f.items(list, 6);
+    let scrolled = |f: &Fixture| f.app.component::<Viewport>(list).unwrap().scroll.y;
+    f.show(items[0]);
+    f.go(Down);
+    assert_eq!(scrolled(&f), 0.0, "already in view");
+    f.go(Down);
+    assert_eq!(scrolled(&f), 30.0, "just far enough");
+    f.focus(items[5]);
+    assert_eq!(scrolled(&f), 180.0);
+    f.send(NavIntent::Activate);
+    assert_eq!(
+        f.log().clicks,
+        [(items[5], Point::new(25.0, 95.0))],
+        "clicked where it shows"
+    );
+}
+
+/// Two items with a text field between them, in a column.
+fn form() -> (Fixture, NodeId, NodeId, NodeId) {
+    let mut f = fixture();
+    let mut atlas = Atlas::new();
+    let font = atlas
+        .add_font(include_bytes!(
+            "../../atlas/tests/fixtures/Inter-Regular.ttf"
+        ))
+        .unwrap();
+    f.app.insert_resource(atlas);
+    let column = f.group(f.win, LayoutStyle::default().column(), NavGroup::column());
+    let above = f.item(column, sized(50.0, 50.0));
+    let field = f
+        .app
+        .spawn_with(
+            column,
+            input(font).style(sized(100.0, 30.0)),
+            (NavItem(true),),
+        )
+        .id();
+    let below = f.item(column, sized(50.0, 50.0));
+    f.app.tick();
+    (f, above, field, below)
+}
+
+fn typing(f: &Fixture) -> Option<NodeId> {
+    f.app.resource::<KeyboardFocus>().focused()
+}
+
+#[test]
+fn a_focused_field_is_edited_until_the_focus_leaves() {
+    let (mut f, above, field, below) = form();
+    f.show(above);
+    f.key(KeyMeaning::Down);
+    assert_eq!(typing(&f), Some(field));
+    f.key(KeyMeaning::Text("a".into()));
+    f.key(KeyMeaning::Text(" ".into()));
+    f.key(KeyMeaning::Left);
+    assert_eq!(f.focused(), Some(field), "Left is the field's");
+    assert_eq!(f.app.widget::<Input>(field).unwrap().text(), "a ");
+    f.key(KeyMeaning::Down);
+    assert_eq!((f.focused(), typing(&f)), (Some(below), None));
+}
+
+#[test]
+fn back_stops_the_editing_first_and_activate_resumes_it() {
+    let (mut f, _, field, _) = form();
+    f.show(field);
+    assert_eq!(typing(&f), Some(field));
+    f.key(KeyMeaning::Escape);
+    assert_eq!((f.focused(), typing(&f)), (Some(field), None));
+    assert_eq!(f.log().unhandled, []);
+    f.key(KeyMeaning::Enter);
+    assert_eq!(typing(&f), Some(field));
+    assert_eq!(f.log().clicks, []);
+    f.key(KeyMeaning::Escape);
+    f.key(KeyMeaning::Escape);
+    assert_eq!(f.log().unhandled, [f.win]);
+}
+
+#[test]
+fn a_field_focused_by_its_owner_is_where_the_focus_goes_on_from() {
+    let (mut f, above, field, below) = form();
+    f.show(above);
+    f.app.resource_mut::<KeyboardFocus>().focus(field);
+    f.key(KeyMeaning::Down);
+    assert_eq!((f.focused(), typing(&f)), (Some(below), None));
+}
+
+#[test]
+fn moving_on_from_a_pressed_field_needs_no_extra_key() {
+    let (mut f, _, field, below) = form();
+    f.tap(50.0, 65.0);
+    assert_eq!((f.focused(), typing(&f)), (Some(field), Some(field)));
+    f.key(KeyMeaning::Down);
+    assert_eq!(f.focused(), Some(below));
+}

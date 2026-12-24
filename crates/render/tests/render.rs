@@ -888,6 +888,47 @@ fn a_node_moved_to_another_window_draws_there_and_clears_where_it_was() {
     assert!(old.opaque.commands.is_empty(), "and draws nothing there");
 }
 
+/// Two boxes in a window, and a quad moved from the second to the first,
+/// which `then` follows before the frame. The damage of that frame, which
+/// comes after the layout, as a compositor's callback does.
+fn damage_of_a_move(then: impl FnOnce(&mut App, NodeId)) -> Vec<Rect> {
+    let mut app = App::new();
+    app.add_module(LayoutModule)
+        .add_module(PaintModule)
+        .add_module(WindowModule)
+        .add_module(AnimationModule)
+        .add_module(RenderModule::default());
+    let win = app.spawn(app.root(), a_window());
+    let to = app.spawn_with(win, Leaf, (boxed(50.0, 20.0),)).id();
+    let from = app.spawn_with(win, Leaf, (boxed(50.0, 20.0),)).id();
+    let q = app.spawn_with(from, Leaf, (boxed(50.0, 20.0), Paint::Quad(Quad::new(RED))));
+    app.tick();
+    frame(&mut app, win.id());
+    app.move_to(q, to);
+    then(&mut app, from);
+    app.tick();
+    frame(&mut app, win.id());
+    queue(&mut app, win.id(), 1).scissor.clone()
+}
+
+const MOVED: [Rect; 2] = [
+    Rect::new(0.0, 20.0, 50.0, 20.0),
+    Rect::new(0.0, 0.0, 50.0, 20.0),
+];
+
+#[test]
+fn a_node_moved_within_a_window_clears_where_it_was() {
+    assert_eq!(damage_of_a_move(|_, _| {}), MOVED);
+}
+
+#[test]
+fn a_node_moved_from_a_parent_since_removed_clears_where_it_was() {
+    let damage = damage_of_a_move(|app, from| {
+        app.remove(from);
+    });
+    assert_eq!(damage, MOVED);
+}
+
 #[test]
 fn a_spawn_into_a_drawn_window_damages_only_its_own_rect() {
     let mut app = app();

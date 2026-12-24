@@ -23,8 +23,9 @@ pub enum NavDirection {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NavIntent {
     Move(NavDirection),
-    /// To the next group with items of its own, round from the last to the
-    /// first.
+    /// To the next group in tree order, round from the last to the first.
+    /// Items between two groups, in the group around them, are a stop of
+    /// their own.
     NextGroup,
     PreviousGroup,
     /// Do what a tap on the item does.
@@ -75,8 +76,8 @@ pub(crate) fn on_intent(app: &mut App, intent: &NavIntent) {
     };
     let to = match *intent {
         NavIntent::Move(direction) => neighbour(app, window, direction),
-        NavIntent::NextGroup => cycle(app, window, scope, |i, len| (i + 1) % len),
-        NavIntent::PreviousGroup => cycle(app, window, scope, |i, len| (i + len - 1) % len),
+        NavIntent::NextGroup => cycle(app, scope, item, |i, len| (i + 1) % len),
+        NavIntent::PreviousGroup => cycle(app, scope, item, |i, len| (i + len - 1) % len),
         NavIntent::Activate => {
             activate(app, item);
             None
@@ -118,33 +119,26 @@ fn neighbour(app: &App, window: NodeId, direction: NavDirection) -> Option<NodeI
     None
 }
 
-/// The item to focus in the group `next` of the focused one's, out of how
-/// many there are. `None` when there is no other.
+/// The item to focus in the run of items `next` of the focused one's, out
+/// of how many there are: the one its group remembers, else the first.
+/// `None` when there is no other run.
 fn cycle(
     app: &App,
-    window: NodeId,
     scope: NodeId,
+    focused: NodeId,
     next: impl Fn(usize, usize) -> usize,
 ) -> Option<NodeId> {
-    let here = app
-        .resource::<NavFocus>()
-        .spots
-        .get(&window)?
-        .trail
-        .first()?
-        .group;
-    let stops = tree::stops(app, scope);
-    let i = stops.iter().position(|&g| g == here)?;
-    let to = stops[next(i, stops.len())];
+    let runs = tree::runs(app, scope);
+    let here = runs.iter().position(|r| r.items.contains(&focused))?;
+    let to = next(here, runs.len());
     if to == here {
         return None;
     }
-    // Only its own items: those of a group inside it are another stop.
-    let items = tree::own_items(app, to);
-    app.component::<Remembered>(to)
+    let run = &runs[to];
+    app.component::<Remembered>(run.group)
         .and_then(|r| r.0)
-        .filter(|m| items.contains(m))
-        .or_else(|| items.first().copied())
+        .filter(|m| run.items.contains(m))
+        .or_else(|| run.items.first().copied())
 }
 
 fn activate(app: &mut App, item: NodeId) {

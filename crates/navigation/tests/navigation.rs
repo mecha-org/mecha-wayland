@@ -314,6 +314,24 @@ fn tab_goes_round_the_groups_with_items_of_their_own() {
 }
 
 #[test]
+fn tab_goes_down_the_window_past_items_between_groups() {
+    let mut f = fixture();
+    let (_, a) = f.row(2);
+    let field = f.item(f.win, sized(50.0, 50.0));
+    let (_, b) = f.row(2);
+    let last = f.item(f.win, sized(50.0, 50.0));
+    f.show(a[0]);
+    let mut order = |intent| {
+        [(); 4].map(|()| {
+            f.send(intent);
+            f.focused().unwrap()
+        })
+    };
+    assert_eq!(order(NavIntent::NextGroup), [field, b[0], last, a[0]]);
+    assert_eq!(order(NavIntent::PreviousGroup), [last, b[0], field, a[0]]);
+}
+
+#[test]
 fn a_removed_item_passes_the_focus_to_what_took_its_place() {
     let mut f = fixture();
     let (_, items) = f.row(4);

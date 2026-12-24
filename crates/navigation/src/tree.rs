@@ -140,22 +140,34 @@ pub(crate) fn boxes(app: &App, members: &[NodeId]) -> Vec<Rect> {
     members.iter().map(|&m| on_screen(app, m)).collect()
 }
 
-/// The items directly in `group`, leaving out those in groups inside it.
-pub(crate) fn own_items(app: &App, group: NodeId) -> Vec<NodeId> {
-    let mut items = members(app, group);
-    items.retain(|&m| group_of(app, m).is_none());
-    items
+/// Items next to each other in tree order with the same innermost group: a
+/// stop for Tab.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Run {
+    pub(crate) group: NodeId,
+    pub(crate) items: Vec<NodeId>,
 }
 
-/// `scope` and the groups under it that have items of their own, in tree
-/// order.
-pub(crate) fn stops(app: &App, scope: NodeId) -> Vec<NodeId> {
-    let members = members(app, scope);
-    let (groups, items): (Vec<_>, Vec<_>) = members
-        .into_iter()
-        .partition(|&m| group_of(app, m).is_some());
-    let own = (!items.is_empty()).then_some(scope);
-    own.into_iter()
-        .chain(groups.into_iter().flat_map(|g| stops(app, g)))
-        .collect()
+/// Every item in `scope`, in tree order, as runs. A group with other groups
+/// among its items has a run on each side of them, so the runs go down the
+/// window as the items do.
+pub(crate) fn runs(app: &App, scope: NodeId) -> Vec<Run> {
+    fn collect(app: &App, group: NodeId, runs: &mut Vec<Run>) {
+        for member in members(app, group) {
+            if group_of(app, member).is_some() {
+                collect(app, member, runs);
+                continue;
+            }
+            match runs.last_mut() {
+                Some(run) if run.group == group => run.items.push(member),
+                _ => runs.push(Run {
+                    group,
+                    items: vec![member],
+                }),
+            }
+        }
+    }
+    let mut runs = Vec::new();
+    collect(app, scope, &mut runs);
+    runs
 }

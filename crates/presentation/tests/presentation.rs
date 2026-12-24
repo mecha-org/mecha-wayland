@@ -99,6 +99,7 @@ mod op {
     #[allow(dead_code)]
     pub const LAYER_DESTROY: u16 = 7;
     pub const GET_POINTER: u16 = 0;
+    pub const GET_KEYBOARD: u16 = 1;
     pub const GET_TOUCH: u16 = 2;
 }
 mod ev {
@@ -117,6 +118,8 @@ mod ev {
     pub const POINTER_LEAVE: u16 = 1;
     pub const POINTER_MOTION: u16 = 2;
     pub const POINTER_BUTTON: u16 = 3;
+    pub const KEYBOARD_ENTER: u16 = 1;
+    pub const KEYBOARD_LEAVE: u16 = 2;
     pub const TOUCH_DOWN: u16 = 0;
     pub const TOUCH_UP: u16 = 1;
     pub const TOUCH_MOTION: u16 = 2;
@@ -371,6 +374,19 @@ fn touch(f: &mut Fake) -> u32 {
     });
     f.turn();
     f.expect(SEAT, op::GET_TOUCH).reader().object().unwrap().0
+}
+
+/// Requests a `wl_keyboard` and returns its id, read off the wire.
+fn keyboard(f: &mut Fake) -> u32 {
+    f.send(SEAT, ev::CAPABILITIES, |w| {
+        w.uint(WlSeatCapability::KEYBOARD.bits())
+    });
+    f.turn();
+    f.expect(SEAT, op::GET_KEYBOARD)
+        .reader()
+        .object()
+        .unwrap()
+        .0
 }
 
 /// Changes the window's clear colour through a child quad, so render
@@ -2685,6 +2701,39 @@ fn seat_capabilities_requests_pointer_and_touch_objects_once_each() {
     });
     f.turn();
     assert_eq!(shape(&mut f), vec![(SEAT, op::GET_TOUCH)]);
+}
+
+#[test]
+fn the_keyboard_window_follows_enter_leave_and_removal() {
+    let Some((_gpu, mut f)) = fake() else { return };
+    let win = spawn(&mut f, LayoutStyle::default().column());
+    f.requests();
+    let kbd = keyboard(&mut f);
+    let current = |f: &Fake| f.app.resource::<KeyboardWindow>().0;
+    let enter = |f: &mut Fake| {
+        f.send(kbd, ev::KEYBOARD_ENTER, |w| {
+            w.uint(1);
+            w.object(ObjectId(SURFACE));
+            w.array(&[]);
+        });
+        f.turn();
+    };
+    assert_eq!(current(&f), None);
+
+    enter(&mut f);
+    assert_eq!(current(&f), Some(win));
+    f.send(kbd, ev::KEYBOARD_LEAVE, |w| {
+        w.uint(2);
+        w.object(ObjectId(SURFACE));
+    });
+    f.turn();
+    assert_eq!(current(&f), None);
+
+    enter(&mut f);
+    f.app.remove(win);
+    f.app.tick();
+    f.turn();
+    assert_eq!(current(&f), None, "gone with its window");
 }
 
 #[test]

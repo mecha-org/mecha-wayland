@@ -18,7 +18,7 @@ use crate::events::{
     Release,
 };
 use crate::hit_test::{PassInput, hit_test};
-use crate::keyboard::{Focusable, KeyState, KeyboardFocus, KeyboardInput};
+use crate::keyboard::{Focusable, KeyState, KeyboardFocus, KeyboardInput, KeyboardWindow};
 
 /// `presentation` is trusted to know which surface an input came from; a
 /// stale or non-`Window` id here is its bug, not this crate's. `hit_test`
@@ -31,7 +31,7 @@ fn trusted_window(app: &App, window: NodeId) {
     );
 }
 
-/// Registers the `Contacts` and `KeyboardFocus` resources, the
+/// Registers the `Contacts`, `KeyboardFocus` and `KeyboardWindow` resources, the
 /// `GrabPresses` and `Focusable` components, and the systems that turn a `ContactInput`
 /// into `Press`/`PressMoved`/`PressCancelled`/`Release`/`Enter`/`Exit`/
 /// `Clicked`, and a `KeyboardInput` into `KeyPress`/`KeyRepeat`/
@@ -42,6 +42,7 @@ impl Module for InteractivityModule {
     fn install(self, app: &mut App) {
         app.init_resource::<Contacts>()
             .init_resource::<KeyboardFocus>()
+            .init_resource::<KeyboardWindow>()
             .register_component::<PassInput>()
             .register_component::<GrabPresses>()
             .register_component::<Focusable>()

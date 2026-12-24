@@ -60,6 +60,8 @@
 //! - [`KeyboardFocus`] is the node keyboard events dispatch to. Whatever
 //!   owns that focus sets it with [`KeyboardFocus::focus`] and clears it
 //!   with [`KeyboardFocus::blur`]. A report with no focus is dropped.
+//! - [`KeyboardWindow`] is the window the compositor gives the keyboard
+//!   to, if it is one of ours.
 //! - A press focuses the first [`Focusable`] among the nodes its `Press`
 //!   goes to, deepest and frontmost first; with none, the focus stays.
 //! - [`KeyPress`], [`KeyRepeat`] and [`KeyRelease`] carry the key and the
@@ -132,14 +134,16 @@ pub use events::{
     Release,
 };
 pub use hit_test::PassInput;
-pub use keyboard::{Focusable, KeyMeaning, KeyState, KeyboardFocus, KeyboardInput, Modifiers};
+pub use keyboard::{
+    Focusable, KeyMeaning, KeyState, KeyboardFocus, KeyboardInput, KeyboardWindow, Modifiers,
+};
 pub use module::InteractivityModule;
 
 pub mod prelude {
     pub use crate::{
         Clicked, ContactClaimed, ContactId, ContactInput, ContactPhase, Contacts, ContextClaim,
         Enter, Exit, Focusable, GrabPresses, InteractivityModule, KeyMeaning, KeyPress, KeyRelease,
-        KeyRepeat, KeyState, KeyboardFocus, KeyboardInput, Modifiers, PassInput, Press,
-        PressCancelled, PressMoved, Release,
+        KeyRepeat, KeyState, KeyboardFocus, KeyboardInput, KeyboardWindow, Modifiers, PassInput,
+        Press, PressCancelled, PressMoved, Release,
     };
 }

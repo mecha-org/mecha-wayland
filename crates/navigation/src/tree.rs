@@ -1,4 +1,14 @@
 //! Reading the node tree as groups and their members. Nothing here writes.
+//!
+//! - A group's *members* are the items and non-empty groups nearest under
+//!   it: the search stops at each one it finds.
+//! - The *scope* is what the focus can't leave: a modal group, or the
+//!   window.
+//! - An item's *trail* is the groups from it out to the scope, each with the
+//!   index of the member the item is in. Having one is what makes an item
+//!   focusable now.
+//! - A *run* is a stop for Tab: items in a row with the same innermost
+//!   group.
 
 use app::{App, NodeId};
 use geometry::Rect;

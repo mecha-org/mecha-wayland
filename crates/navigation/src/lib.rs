@@ -5,6 +5,11 @@
 //! it, whatever the input was: the module turns keys into intents, and
 //! another source, such as a gamepad, only has to signal them.
 //!
+//! There is no focus tree to keep in step with the UI. Items and groups are
+//! components on ordinary nodes, read from the node tree when needed; all
+//! that is stored is the focused item of each window and what each group
+//! remembers.
+//!
 //! # Model
 //!
 //! - A node with [`NavItem`]`(true)` can have the focus. Its descendants
@@ -15,6 +20,11 @@
 //!   has one that way, so what a group can't answer its parent does.
 //! - Moves go by where the members were laid out. Their order in the tree
 //!   only decides what is first, and the order of the groups.
+//! - A row answers Left and Right, a column Up and Down. A grid answers all
+//!   four, but Left and Right stop at the ends of a row. A geometric group
+//!   goes to the nearest box that way, level ones first.
+//! - Tab goes through the groups in tree order, whatever their
+//!   [`NavEntry`], to what each remembers or else its first item.
 //! - Each group remembers which of its members last had the focus, and by
 //!   default gets it back there; [`NavEntry`] says otherwise.
 //! - While a [`NavGroup::modal`] group has items, the focus stays inside
@@ -40,9 +50,33 @@
 //!   [`NavMenu`] at the nearest listener from the item up to the window.
 //!   With none, `Back` signals [`BackUnhandled`].
 //!
+//! # From a key to the focus
+//!
+//! ```text
+//! KeyboardInput ─► NavIntent ─► settle ─► target ─► place ─► present
+//!                     ▲            ▲
+//!   another input ────┘            └──── LayoutDone
+//! ```
+//!
+//! 1. The key becomes a `NavIntent`, unless the text field being edited
+//!    keeps it.
+//! 2. *Settle*: the window's focus is checked against the tree, and
+//!    replaced if its item is gone. Each layout does this too.
+//! 3. *Target*: a hidden focus is only shown. Otherwise a move asks the
+//!    groups around the item, innermost first, and going into a group picks
+//!    the item inside. `Activate`, `Back` and `Menu` act here and move
+//!    nothing.
+//! 4. *Place*: the item is stored as the window's focus, and every group
+//!    around it remembers the way there.
+//! 5. *Present*: typing leaves any other field, and, if the focus shows, the
+//!    item is scrolled into view, edited if it is a field, and ringed.
+//!
 //! # Text fields
 //!
-//! A `widgets::Input` that is an item is edited while it has the focus: it
+//! The navigation focus is where the user is; `KeyboardFocus` is where
+//! typing goes. They meet only on a text field.
+//!
+//! A `widgets::Input` that is an item is edited once the focus shows on it: it
 //! holds `KeyboardFocus`, and keeps Left, Right, Enter and Space. Up, Down
 //! and Tab leave it. `Back` stops the editing and `Activate` resumes it. A
 //! field given the keyboard by a press, or by its owner, takes the focus.

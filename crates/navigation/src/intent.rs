@@ -1,4 +1,6 @@
 //! What the user asked for, whatever they asked with, and doing it.
+//! [`on_intent`] is the way through the engine; the crate docs list its
+//! steps.
 
 use app::{App, Event, NodeId, Signal};
 use interactivity::{Clicked, KeyboardWindow};

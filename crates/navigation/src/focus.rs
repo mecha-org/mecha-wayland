@@ -1,5 +1,10 @@
 //! Which item has the focus in each window, and keeping that true as the
 //! tree and the layout change.
+//!
+//! Each window has a [`Spot`]: its item, and where that was. [`settle`]
+//! checks the spot against the tree, [`place`] writes a new one, and
+//! [`present`] makes it seen. The place is kept because a removed item can't
+//! be asked where it was: by then its node is gone.
 
 use std::collections::HashMap;
 

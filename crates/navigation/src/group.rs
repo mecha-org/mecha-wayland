@@ -17,6 +17,7 @@ pub(crate) struct Group {
     pub(crate) arrangement: Arrangement,
     pub(crate) entry: NavEntry,
     pub(crate) modal: bool,
+    pub(crate) inert: bool,
 }
 
 impl Group {
@@ -25,6 +26,7 @@ impl Group {
             arrangement,
             entry: NavEntry::Remembered,
             modal: false,
+            inert: false,
         }
     }
 }
@@ -76,6 +78,15 @@ impl NavGroup {
         Self(self.0.map(|group| Group {
             modal: true,
             ..group
+        }))
+    }
+
+    /// Nothing inside can have the focus, as if it had no items: for what
+    /// stays laid out under something that covers it.
+    pub const fn inert() -> Self {
+        Self(Some(Group {
+            inert: true,
+            ..Group::new(Arrangement::Geometric)
         }))
     }
 }

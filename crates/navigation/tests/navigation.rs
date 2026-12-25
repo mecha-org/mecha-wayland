@@ -472,6 +472,42 @@ fn a_modal_group_takes_the_focus_keeps_it_and_gives_it_back() {
 }
 
 #[test]
+fn an_inert_group_gives_up_the_focus_and_is_passed_by() {
+    let mut f = fixture();
+    let (_, above) = f.row(1);
+    let (covered, items) = f.row(2);
+    f.show(items[1]);
+    let set = |f: &mut Fixture, group| {
+        *f.app.component_mut::<NavGroup>(covered).unwrap() = group;
+    };
+    set(&mut f, NavGroup::inert());
+    assert_eq!(f.go(Down), Some(above[0]));
+    f.focus(items[0]);
+    assert_eq!(f.focused(), Some(above[0]), "not even by request");
+    f.send(NavIntent::NextGroup);
+    assert_eq!(f.focused(), Some(above[0]));
+    set(&mut f, NavGroup::row());
+    assert_eq!(f.go(Down), Some(items[1]), "it remembers");
+
+    set(&mut f, NavGroup::inert().modal());
+    f.focus(above[0]);
+    assert_eq!(f.focused(), Some(above[0]), "it doesn't trap the focus");
+}
+
+#[test]
+fn back_reaches_a_dialog_with_nothing_focused_yet() {
+    let mut f = fixture();
+    let screen = f.app.spawn(f.win, Listener).id();
+    let dialog = f.group(screen, sized(50.0, 50.0), NavGroup::row().modal());
+    f.items(dialog, 1);
+    f.app.tick();
+    assert_eq!(f.focused(), None);
+    f.key(KeyMeaning::Escape);
+    assert_eq!(f.log().backs, [screen]);
+    assert_eq!(f.log().unhandled, []);
+}
+
+#[test]
 fn each_window_keeps_its_own_focus() {
     let mut f = fixture();
     let (_, items) = f.row(3);

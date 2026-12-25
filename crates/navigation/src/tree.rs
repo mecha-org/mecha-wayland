@@ -77,10 +77,12 @@ pub(crate) fn members(app: &App, group: NodeId) -> Vec<NodeId> {
 }
 
 fn has_items(app: &App, under: NodeId) -> bool {
-    app.children(under)
-        .unwrap_or_default()
-        .iter()
-        .any(|&child| is_available(app, child) || has_items(app, child))
+    !group_of(app, under).is_some_and(|g| g.inert)
+        && app
+            .children(under)
+            .unwrap_or_default()
+            .iter()
+            .any(|&child| is_available(app, child) || has_items(app, child))
 }
 
 /// What the focus can't leave now: the window's last modal group with

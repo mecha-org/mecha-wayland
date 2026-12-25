@@ -31,6 +31,7 @@
 //!   default gets it back there; [`NavEntry`] says otherwise.
 //! - While a [`NavGroup::modal`] group has items, the focus stays inside
 //!   it. When it goes, the focus returns to where it was.
+//! - Nothing in a [`NavGroup::inert`] group can have the focus.
 //! - An item that is removed, hidden or no longer a `NavItem` passes the
 //!   focus to the member that took its place, else the one before it. This
 //!   and everything else that depends on layout happens on `LayoutDone`.

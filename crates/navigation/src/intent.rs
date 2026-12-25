@@ -61,7 +61,7 @@ impl NavAdjust {
 }
 
 /// [`NavIntent::Back`], at the nearest listener from the focused item up to
-/// its window, which handles it.
+/// its window, which handles it. With nothing focused, from the modal group.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NavBack;
 impl Event for NavBack {}
@@ -96,7 +96,7 @@ pub(crate) fn on_intent(app: &mut App, intent: &NavIntent) {
     let scope = tree::scope(app, window);
     let focused = settle(app, window, scope);
     if *intent == NavIntent::Back {
-        back(app, window, focused);
+        back(app, scope, window, focused);
         return;
     }
     // A field being typed into shows where the user is by its caret.
@@ -220,14 +220,14 @@ fn activate(app: &mut App, item: NodeId) {
     );
 }
 
-fn back(app: &mut App, window: NodeId, focused: Option<NodeId>) {
+fn back(app: &mut App, scope: NodeId, window: NodeId, focused: Option<NodeId>) {
     if focused.is_some() && field::edited(app) == focused {
         field::leave(app);
         app.resource_mut::<NavFocus>().visible = true;
         ring::sync(app);
         return;
     }
-    if !emit_up(app, NavBack, focused.unwrap_or(window)) {
+    if !emit_up(app, NavBack, focused.unwrap_or(scope)) {
         app.signal(BackUnhandled(window));
     }
 }

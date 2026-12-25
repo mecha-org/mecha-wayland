@@ -65,7 +65,8 @@ fn lowest<const N: usize>(scores: impl Iterator<Item = (usize, [f32; N])>) -> Op
 /// A candidate reaches further that way at both edges. Then, by
 /// `arrangement`:
 /// - a row or a column only goes along itself, to the next box however the
-///   boxes are aligned;
+///   boxes are aligned, and one edge may be level: a button over the end of a
+///   text field is after it;
 /// - a grid's sideways moves only go to boxes level with `from`;
 /// - otherwise one off to the side that also overlaps `from` along the
 ///   direction is beside it, not that way.
@@ -87,7 +88,13 @@ pub(crate) fn toward(
     let aim = Extent::new(aim, direction);
     lowest(boxes.iter().enumerate().filter_map(|(i, &r)| {
         let to = Extent::new(r, direction);
-        if to.along.0 <= from.along.0 || to.along.1 <= from.along.1 {
+        let (near, far) = (to.along.0 - from.along.0, to.along.1 - from.along.1);
+        let further = if in_line {
+            near >= 0.0 && far >= 0.0 && near + far > 0.0
+        } else {
+            near > 0.0 && far > 0.0
+        };
+        if !further {
             return None;
         }
         let ahead = gap(from.along, to.along);
@@ -220,6 +227,17 @@ mod tests {
         let step = |i: usize, d| toward(Arrangement::Column, d, boxes[i], boxes[i], &boxes);
         assert_eq!(step(0, Down), Some(1));
         assert_eq!(step(0, Right), None);
+    }
+
+    #[test]
+    fn a_box_over_the_end_of_another_is_after_it_in_a_row() {
+        let boxes = [
+            Rect::new(0.0, 0.0, 200.0, 40.0),
+            Rect::new(160.0, 0.0, 40.0, 40.0),
+        ];
+        let step = |i: usize, d| toward(Arrangement::Row, d, boxes[i], boxes[i], &boxes);
+        assert_eq!((step(0, Right), step(1, Right)), (Some(1), None));
+        assert_eq!((step(1, Left), step(0, Left)), (Some(0), None));
     }
 
     #[test]

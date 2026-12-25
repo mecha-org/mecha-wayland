@@ -123,8 +123,9 @@ impl IconTheme {
     /// An absolute path is used as it is. A name has a stray `.png`,
     /// `.svg` or `.xpm` dropped (some entries carry one), then is looked
     /// up through the chain, then among unthemed icons. A `-symbolic` name
-    /// is a preference: where a theme has none, the name without it serves
-    /// (each theme of the chain tries both before the next).
+    /// is a preference: where a theme has none, a pre-rendered
+    /// `.symbolic.png` of it serves, else the name without it (each theme
+    /// of the chain tries all three before the next).
     pub fn lookup(&mut self, icon: &str, size: u32, scale: u32) -> Option<IconFile> {
         let path = Path::new(icon);
         if path.is_absolute() {
@@ -148,7 +149,15 @@ impl IconTheme {
         let loaded = self
             .loaded
             .get_or_insert_with(|| Loaded::read(&self.bases, &self.pixmaps, &self.name));
-        let names = [Some(name), name.strip_suffix("-symbolic")];
+        // A `name.symbolic.png` reads, from a directory or a cache, as the
+        // icon `name.symbolic`.
+        let symbolic = name.ends_with("-symbolic");
+        let pre_rendered = symbolic.then(|| format!("{name}.symbolic"));
+        let names = [
+            Some(name),
+            pre_rendered.as_deref(),
+            name.strip_suffix("-symbolic"),
+        ];
         let names = names.iter().flatten();
         let found = loaded
             .chain
@@ -757,6 +766,18 @@ mod tests {
             "Top/48x48/apps/plain.png"
         );
         assert!(file(t.lookup("loose-symbolic", 48, 1)).ends_with("loose.png"));
+        // A pre-rendered `.symbolic.png` before the plain one.
+        touch(&base, "Top/48x48/apps/pre-symbolic.symbolic.png");
+        touch(&base, "Top/48x48/apps/pre.png");
+        // Another theme and back: the new files are read.
+        t.set_name(HICOLOR);
+        t.set_name("Top");
+        let pre = t.lookup("pre-symbolic", 48, 1);
+        assert_eq!(
+            file(pre.clone()),
+            "Top/48x48/apps/pre-symbolic.symbolic.png"
+        );
+        assert_eq!(pre.map(|f| f.recolor), Some(crate::Recolor::SymbolicPng));
         // Only that way round: a plain name never becomes a symbolic one.
         touch(&base, "hicolor/48x48/apps/only-symbolic.png");
         assert_eq!(file(t.lookup("only", 48, 1)), "none");

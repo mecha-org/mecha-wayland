@@ -1,6 +1,7 @@
-//! Making an SVG icon's colours ours: the `-symbolic` rule (shapes in the
-//! text colour, named classes in theirs), and the stylesheet rule for
-//! themes with `FollowsColorScheme=true`.
+//! Making an icon's colours ours: the `-symbolic` rule (shapes in the text
+//! colour, named classes in theirs), its pre-rendered `.symbolic.png` form
+//! (colours weighed in by channel), and the stylesheet rule for themes with
+//! `FollowsColorScheme=true`.
 //!
 //! An icon all in the one colour those rules give text is kept as a mask
 //! ([`symbolic_is_one_colour`], [`color_scheme_is_one_colour`]): whatever
@@ -53,6 +54,54 @@ pub(crate) fn symbolic_is_one_colour(svg: &str) -> bool {
     !class_values(svg)
         .flat_map(str::split_whitespace)
         .any(|class| SYMBOLIC_CLASSES.contains(&class))
+}
+
+/// Whether a `.symbolic.png`'s straight RGBA `pixels` are all in the text
+/// colour: every one that shows is black, weighing no other colour in.
+pub(crate) fn symbolic_png_is_one_colour(pixels: &[u8]) -> bool {
+    pixels
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .all(|p| p[3] == 0 || p[..3] == [0, 0, 0])
+}
+
+/// A `.symbolic.png`'s straight RGBA `pixels` in our colours: its red,
+/// green and blue weigh the positive, warning and negative colours in, and
+/// what they leave is the text colour. Alpha, the shape, stays.
+pub(crate) fn symbolic_png(pixels: &mut [u8], palette: &Palette) {
+    let [text, positive, warning, negative] = [
+        &palette.text,
+        &palette.positive,
+        &palette.warning,
+        &palette.negative,
+    ]
+    .map(|css| rgb(css));
+    for p in pixels.as_chunks_mut::<4>().0 {
+        if p[3] == 0 {
+            p[..3].fill(0);
+            continue;
+        }
+        let [ok, warn, bad] = [p[0], p[1], p[2]].map(u32::from);
+        let rest = 255u32.saturating_sub(ok + warn + bad);
+        for c in 0..3 {
+            let mixed = u32::from(text[c]) * rest
+                + u32::from(positive[c]) * ok
+                + u32::from(warning[c]) * warn
+                + u32::from(negative[c]) * bad;
+            p[c] = (mixed / 255).min(255) as u8;
+        }
+    }
+}
+
+/// The bytes of a `#rrggbb` colour; black for anything else.
+fn rgb(css: &str) -> [u8; 3] {
+    let hex = |i: usize| {
+        css.get(1 + 2 * i..3 + 2 * i)
+            .and_then(|h| u8::from_str_radix(h, 16).ok())
+            .unwrap_or(0)
+    };
+    [hex(0), hex(1), hex(2)]
 }
 
 /// Whether `svg`, of a theme that follows the colour scheme, is all in the
@@ -244,6 +293,33 @@ mod tests {
             warning: "#ffff00".into(),
             negative: "#ff00ff".into(),
         }
+    }
+
+    #[test]
+    fn a_symbolic_png_weighs_our_colours_in_by_channel() {
+        let mut px = vec![
+            0, 0, 0, 255, // the text colour
+            255, 0, 0, 255, // all positive
+            0, 255, 0, 128, // all warning, alpha kept
+            0, 0, 255, 255, // all negative
+            0, 0, 128, 255, // half negative, half text
+            9, 9, 9, 0, // shows nothing: cleared
+        ];
+        assert!(!symbolic_png_is_one_colour(&px));
+        symbolic_png(&mut px, &palette());
+        let px: Vec<[u8; 4]> = px.chunks(4).map(|p| p.try_into().unwrap()).collect();
+        assert_eq!(
+            px,
+            [
+                [255, 0, 0, 255],
+                [0, 255, 0, 255],
+                [255, 255, 0, 128],
+                [255, 0, 255, 255],
+                [255, 0, 128, 255],
+                [0, 0, 0, 0],
+            ]
+        );
+        assert!(symbolic_png_is_one_colour(&[0, 0, 0, 255, 7, 7, 7, 0]));
     }
 
     /// The colour at the SVG's centre, rendered at 16 px.

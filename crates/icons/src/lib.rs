@@ -140,29 +140,37 @@ pub struct IconFile {
 pub enum Recolor {
     /// Drawn as it is.
     None,
-    /// A `-symbolic` SVG: its shapes take our text colour, its `warning`,
-    /// `error`, `success` and `accent` classes theirs.
+    /// A `-symbolic` SVG (`-symbolic-ltr` and `-symbolic-rtl` too): its
+    /// shapes take our text colour, its `warning`, `error`, `success` and
+    /// `accent` classes theirs.
     Symbolic,
+    /// A pre-rendered `.symbolic.png`: its alpha is the shape, and its red,
+    /// green and blue weigh our success, warning and error colours against
+    /// the text colour.
+    SymbolicPng,
     /// An SVG of a theme with `FollowsColorScheme=true`: its
     /// `current-color-scheme` stylesheet is replaced with our colours.
     ColorScheme,
 }
 
+/// The ends of the file names that make an SVG symbolic.
+const SYMBOLIC_SVG: [&str; 3] = ["-symbolic.svg", "-symbolic-ltr.svg", "-symbolic-rtl.svg"];
+
 impl IconFile {
     /// The icon at `path`, by its extension; `None` for one that can't be
-    /// drawn (XPM, or no extension). A `-symbolic` SVG is recoloured.
+    /// drawn (XPM, or no extension). A symbolic one, by its name, is
+    /// recoloured.
     pub fn from_path(path: PathBuf) -> Option<IconFile> {
         let svg = match path.extension().and_then(|e| e.to_str()) {
             Some("svg") => true,
             Some("png") => false,
             _ => return None,
         };
-        let symbolic = path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .is_some_and(|s| s.ends_with("-symbolic"));
-        let recolor = if svg && symbolic {
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        let recolor = if svg && SYMBOLIC_SVG.iter().any(|end| name.ends_with(end)) {
             Recolor::Symbolic
+        } else if !svg && name.ends_with(".symbolic.png") {
+            Recolor::SymbolicPng
         } else {
             Recolor::None
         };
@@ -363,6 +371,45 @@ mod tests {
         let png = r.join("a-symbolic.png");
         fs::write(&png, png_bytes(4)).unwrap();
         assert_eq!(file(&png).recolor, Recolor::None);
+        for name in ["go-next-symbolic-ltr.svg", "go-next-symbolic-rtl.svg"] {
+            assert_eq!(file(&touch(&r, name)).recolor, Recolor::Symbolic, "{name}");
+        }
+        let pre_rendered = r.join("a-symbolic.symbolic.png");
+        fs::write(&pre_rendered, png_bytes(4)).unwrap();
+        assert_eq!(file(&pre_rendered).recolor, Recolor::SymbolicPng);
+    }
+
+    /// A `.symbolic.png` all in black is a mask; one weighing in another
+    /// colour is drawn in ours, again when the palette changes.
+    #[test]
+    fn a_pre_rendered_symbolic_png_is_a_mask_or_drawn_in_our_colours() {
+        let r = tmp("symbolic-png");
+        let write = |name: &str, rgba: [u8; 4]| {
+            let path = r.join(name);
+            let mut out = Vec::new();
+            let mut enc = png::Encoder::new(&mut out, 4, 4);
+            enc.set_color(png::ColorType::Rgba);
+            enc.set_depth(png::BitDepth::Eight);
+            let mut w = enc.write_header().unwrap();
+            w.write_image_data(&rgba.repeat(16)).unwrap();
+            w.finish().unwrap();
+            fs::write(&path, out).unwrap();
+            file(&path)
+        };
+        let black = write("a-symbolic.symbolic.png", [0, 0, 0, 255]);
+        // All weight on the error channel: the negative colour.
+        let error = write("b-symbolic.symbolic.png", [0, 0, 255, 255]);
+        let mut atlas = Atlas::new();
+        let mut cache = cache();
+        assert!(matches!(
+            cache.file(&mut atlas, black.clone(), 4),
+            RowIcon::Mask(_)
+        ));
+        let before = image(cache.file(&mut atlas, error.clone(), 4));
+        assert!(cache.set_palette(Palette::of(&MechanixTheme::light())));
+        let after = image(cache.file(&mut atlas, error, 4));
+        assert_ne!(after, before, "drawn again in the new palette");
+        assert!(matches!(cache.file(&mut atlas, black, 4), RowIcon::Mask(_)));
     }
 
     #[test]

@@ -144,9 +144,8 @@ impl IconCache {
         self.palette = palette;
         let before = self.slots.len();
         self.slots.retain(|key, slot| {
-            let baked = matches!(slot, Slot::Ready(RowIcon::Image(_)))
-                && key.file.svg
-                && key.file.recolor != Recolor::None;
+            let baked =
+                matches!(slot, Slot::Ready(RowIcon::Image(_))) && key.file.recolor != Recolor::None;
             !baked
         });
         self.slots.len() != before
@@ -177,9 +176,21 @@ fn load(
     if !file.svg {
         let png = Bitmap::from_png(&bytes).map_err(error)?;
         let sharp = (size as f32 * sharp_scale(atlas)).ceil() as u32;
-        let sprite = atlas
-            .insert(Class::Image, &halved(png, sharp))
-            .map_err(error)?;
+        let mut png = halved(png, sharp);
+        if file.recolor == Recolor::SymbolicPng {
+            if recolor::symbolic_png_is_one_colour(&png.pixels) {
+                let mask = Bitmap {
+                    width: png.width,
+                    height: png.height,
+                    format: Format::R8,
+                    pixels: png.pixels.as_chunks::<4>().0.iter().map(|p| p[3]).collect(),
+                };
+                let sprite = atlas.insert(Class::Icon, &mask).map_err(error)?;
+                return Ok(RowIcon::Mask(sprite));
+            }
+            recolor::symbolic_png(&mut png.pixels, palette);
+        }
+        let sprite = atlas.insert(Class::Image, &png).map_err(error)?;
         return Ok(RowIcon::Image(sprite));
     }
     let image = |atlas: &mut Atlas, svg: Vec<u8>| {
@@ -195,7 +206,8 @@ fn load(
             .map_err(error)
     };
     match file.recolor {
-        Recolor::None => image(atlas, bytes),
+        // A PNG's rule, on an SVG: drawn as it is.
+        Recolor::None | Recolor::SymbolicPng => image(atlas, bytes),
         Recolor::Symbolic => {
             let svg = String::from_utf8_lossy(&bytes);
             if recolor::symbolic_is_one_colour(&svg) {

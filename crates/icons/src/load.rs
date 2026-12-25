@@ -93,6 +93,12 @@ impl IconCache {
 
     /// `file` drawn at `size` logical pixels, as [`IconCache::icon`].
     pub fn file(&mut self, atlas: &mut Atlas, file: IconFile, size: u32) -> RowIcon {
+        self.try_file(atlas, file, size)
+            .unwrap_or_else(|| self.glyph(atlas, size))
+    }
+
+    /// As [`IconCache::file`], `None` when the file can't be drawn.
+    pub fn try_file(&mut self, atlas: &mut Atlas, file: IconFile, size: u32) -> Option<RowIcon> {
         let key = Key { file, size };
         let slot = match self.slots.get(&key) {
             Some(slot) => *slot,
@@ -100,10 +106,7 @@ impl IconCache {
                 let slot = match load(atlas, &key.file, size, &self.palette) {
                     Ok(icon) => Slot::Ready(icon),
                     Err(e) => {
-                        eprintln!(
-                            "icons: {} unusable, drawing the fallback: {e}",
-                            key.file.path.display()
-                        );
+                        eprintln!("icons: {} unusable: {e}", key.file.path.display());
                         Slot::Failed
                     }
                 };
@@ -112,8 +115,8 @@ impl IconCache {
             }
         };
         match slot {
-            Slot::Ready(icon) => icon,
-            Slot::Failed => self.glyph(atlas, size),
+            Slot::Ready(icon) => Some(icon),
+            Slot::Failed => None,
         }
     }
 

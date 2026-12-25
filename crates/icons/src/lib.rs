@@ -435,7 +435,9 @@ mod tests {
         assert_eq!(atlas.sprite(png_small).physical_width, 75);
         let png_big = image(cache.file(&mut atlas, file(&png), 96));
         assert_eq!(atlas.sprite(png_big).physical_width, 300);
+        // Missing: the fallback, or nothing for a caller with another way.
         let missing = file(&r.join("gone.png"));
+        assert_eq!(cache.try_file(&mut atlas, missing.clone(), 24), None);
         assert!(matches!(
             cache.file(&mut atlas, missing, 24),
             RowIcon::Mask(_)

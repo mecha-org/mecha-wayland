@@ -4,12 +4,28 @@ use app::App;
 use interactivity::{KeyMeaning, KeyState, KeyboardInput};
 
 use crate::field;
+use crate::focus::NavFocus;
 use crate::intent::{NavDirection, NavIntent};
+use crate::ring;
 
 pub(crate) fn on_key(app: &mut App, key: &KeyboardInput) {
-    if let Some(intent) = intent(key, field::edited(app).is_some()) {
+    let editing = field::edited(app).is_some();
+    if let Some(intent) = intent(key, editing) {
         app.signal(intent);
+    } else if !editing && types(key) {
+        // Typing isn't navigating: the focus hides, as on a press.
+        app.resource_mut::<NavFocus>().visible = false;
+        ring::sync(app);
     }
+}
+
+/// Whether `key` puts a character in. Not a space, which activates: held, it
+/// repeats without an intent.
+fn types(key: &KeyboardInput) -> bool {
+    let m = key.modifiers;
+    key.state != KeyState::Released
+        && !(m.ctrl || m.alt || m.logo)
+        && matches!(&key.meaning, KeyMeaning::Text(t) if t != " " && !t.chars().any(char::is_control))
 }
 
 /// What `key` asks for. While `editing`, the field has the keys that mean

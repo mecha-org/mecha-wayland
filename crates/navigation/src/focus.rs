@@ -38,7 +38,8 @@ impl NavFocus {
         self.spots.get(&window.into()).map(|s| s.item)
     }
 
-    /// Whether the focus shows: the last input was an intent, not a press.
+    /// Whether the focus shows: the last input was an intent, not a press
+    /// or a character typed outside a text field.
     pub fn is_visible(&self) -> bool {
         self.visible
     }

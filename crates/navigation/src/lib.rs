@@ -39,8 +39,9 @@
 //!   dropped while there is none. The other windows keep their focus for
 //!   when they are next used.
 //! - The focus shows, as a [`FocusRing`], after an intent, and hides on a
-//!   press. While hidden, the first intent only shows it, so nothing the
-//!   user can't see is moved or activated. Pressing an item focuses it.
+//!   press, or when a character is typed outside a text field. While hidden,
+//!   the first intent only shows it, so nothing the user can't see is moved
+//!   or activated. Pressing an item focuses it.
 //! - Focusing an item scrolls it into view.
 //!
 //! # What an intent does

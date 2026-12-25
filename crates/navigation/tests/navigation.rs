@@ -236,6 +236,28 @@ fn pressing_an_item_focuses_it_without_showing() {
 }
 
 #[test]
+fn typing_hides_the_focus_but_a_space_activates() {
+    let mut f = fixture();
+    let (_, items) = f.row(2);
+    f.show(items[1]);
+    f.key(KeyMeaning::Text("1".into()));
+    assert_eq!(f.ringed(), []);
+    f.key(KeyMeaning::Enter);
+    assert_eq!(f.log().clicks, [], "only shown again");
+    assert_eq!(f.ringed(), [items[1]]);
+    f.key(KeyMeaning::Text(" ".into()));
+    assert_eq!(f.log().clicks.len(), 1, "a space activates");
+    f.app.signal(KeyboardInput {
+        meaning: KeyMeaning::Text(" ".into()),
+        state: KeyState::Repeated,
+        modifiers: Modifiers::default(),
+    });
+    f.app.flush();
+    assert_eq!(f.log().clicks.len(), 1, "once, however long it is held");
+    assert_eq!(f.ringed(), [items[1]]);
+}
+
+#[test]
 fn activate_clicks_the_item_at_its_centre() {
     let mut f = fixture();
     let (_, items) = f.row(2);
@@ -637,6 +659,7 @@ fn a_focused_field_is_edited_until_the_focus_leaves() {
     assert_eq!(typing(&f), Some(field));
     f.key(KeyMeaning::Text("a".into()));
     f.key(KeyMeaning::Text(" ".into()));
+    assert_eq!(f.ringed(), [field], "typing in a field keeps the ring");
     f.key(KeyMeaning::Left);
     assert_eq!(f.focused(), Some(field), "Left is the field's");
     assert_eq!(f.app.widget::<Input>(field).unwrap().text(), "a ");

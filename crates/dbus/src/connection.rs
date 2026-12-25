@@ -154,8 +154,10 @@ impl Connection {
             || !self.deferred.is_empty()
     }
 
-    /// Send what is queued in one `sendmsg`, if none is in flight, cut
-    /// at a message boundary so no send carries more than [`MAX_FDS`].
+    /// Send what is queued in one `sendmsg`, if none is in flight. A
+    /// message carrying fds goes in a send of its own: the fds arrive with
+    /// the send's first byte, and the bus gives them to the message that
+    /// starts there, dropping a peer whose message lacks the fds it declares.
     pub(crate) fn flush(&mut self, ring: &mut Ring) {
         if self.dead || self.sending.is_some() || self.outbox.is_empty() {
             return;
@@ -163,7 +165,7 @@ impl Connection {
         let mut buf = Vec::new();
         let mut fds = Vec::new();
         while let Some((_, f)) = self.outbox.front() {
-            if !buf.is_empty() && fds.len() + f.len() > MAX_FDS {
+            if !buf.is_empty() && (!fds.is_empty() || !f.is_empty()) {
                 break;
             }
             let (b, f) = self.outbox.pop_front().unwrap();
@@ -1083,6 +1085,25 @@ mod tests {
         assert!(c.sending.is_none());
         let queued: Vec<&[u8]> = c.outbox.iter().map(|(b, _)| b.as_slice()).collect();
         assert_eq!(queued, [b"def".as_slice(), b"next".as_slice()]);
+    }
+
+    #[test]
+    fn a_message_with_fds_is_sent_on_its_own() {
+        let (mut c, _peer) = conn();
+        let mut ring = Ring::new(4);
+        let (fd, _other) = UnixStream::pair().unwrap();
+        c.outbox.push_back((b"a".to_vec(), Vec::new()));
+        c.outbox.push_back((b"b".to_vec(), Vec::new()));
+        c.outbox.push_back((b"fd".to_vec(), vec![fd.into()]));
+        c.outbox.push_back((b"c".to_vec(), Vec::new()));
+        let mut sends = Vec::new();
+        while !c.outbox.is_empty() {
+            let before = c.outbox.len();
+            c.flush(&mut ring);
+            sends.push(before - c.outbox.len());
+            c.sending = None;
+        }
+        assert_eq!(sends, [2, 1, 1]);
     }
 
     #[test]

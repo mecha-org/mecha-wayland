@@ -13,6 +13,7 @@ use app::{App, Module, NodeId};
 use crate::claim::{ContactClaimed, GrabPresses};
 use crate::contact::{ContactId, ContactInput, ContactPhase};
 use crate::contacts::{Contacts, HitSet};
+use crate::control::NavItem;
 use crate::events::{
     Clicked, Enter, Exit, KeyPress, KeyRelease, KeyRepeat, Press, PressCancelled, PressMoved,
     Release,
@@ -32,7 +33,7 @@ fn trusted_window(app: &App, window: NodeId) {
 }
 
 /// Registers the `Contacts`, `KeyboardFocus` and `KeyboardWindow` resources, the
-/// `GrabPresses` and `Focusable` components, and the systems that turn a `ContactInput`
+/// `PassInput`, `GrabPresses`, `Focusable` and `NavItem` components, and the systems that turn a `ContactInput`
 /// into `Press`/`PressMoved`/`PressCancelled`/`Release`/`Enter`/`Exit`/
 /// `Clicked`, and a `KeyboardInput` into `KeyPress`/`KeyRepeat`/
 /// `KeyRelease`. Installs after `WindowModule` and `PaintModule`.
@@ -46,6 +47,7 @@ impl Module for InteractivityModule {
             .register_component::<PassInput>()
             .register_component::<GrabPresses>()
             .register_component::<Focusable>()
+            .register_component::<NavItem>()
             .system(on_moved)
             .system(on_pressed)
             .system(on_released)

@@ -13,7 +13,9 @@
 //! # Model
 //!
 //! - A node with [`NavItem`]`(true)` can have the focus. Its descendants
-//!   are not searched for more items.
+//!   are not searched for more items. Themed buttons and sliders and text
+//!   fields are items unless disabled; `interactivity`'s `clickable` makes
+//!   another node one.
 //! - A node with a [`NavGroup`] arranges the items and groups nearest
 //!   under it. A window without one is a geometric group. A
 //!   [`NavIntent::Move`] goes to the neighbour in the innermost group that
@@ -43,6 +45,9 @@
 //!
 //! # What an intent does
 //!
+//! - [`NavIntent::Move`] to the Left or Right emits [`NavAdjust`] at an item
+//!   that listens for it, such as a slider, or at the first listener under
+//!   the item. Any other move goes on to the neighbour.
 //! - [`NavIntent::Activate`] emits `interactivity::Clicked` at the item,
 //!   and at nothing else. The click has no contact, and the centre of
 //!   the item for a position.
@@ -141,13 +146,13 @@ mod tree;
 
 pub use focus::{FocusItem, NavFocus};
 pub use group::{NavEntry, NavGroup, NavItem};
-pub use intent::{BackUnhandled, NavBack, NavDirection, NavIntent, NavMenu};
+pub use intent::{BackUnhandled, NavAdjust, NavBack, NavDirection, NavIntent, NavMenu};
 pub use module::NavigationModule;
 pub use ring::FocusRing;
 
 pub mod prelude {
     pub use crate::{
-        BackUnhandled, FocusItem, FocusRing, NavBack, NavDirection, NavEntry, NavFocus, NavGroup,
-        NavIntent, NavItem, NavMenu, NavigationModule,
+        BackUnhandled, FocusItem, FocusRing, NavAdjust, NavBack, NavDirection, NavEntry, NavFocus,
+        NavGroup, NavIntent, NavItem, NavMenu, NavigationModule,
     };
 }

@@ -20,6 +20,7 @@ struct Log {
     unhandled: Vec<NodeId>,
     backs: Vec<NodeId>,
     menus: Vec<NodeId>,
+    adjusts: Vec<NavAdjust>,
 }
 impl Resource for Log {}
 
@@ -44,6 +45,20 @@ impl Widget for Listener {
             let target = ctx.target();
             ctx.resource_mut::<Log>().menus.push(target);
         });
+        b
+    }
+}
+
+/// A node that takes Left and Right for itself.
+struct Dial;
+impl Build for Dial {
+    type Widget = Dial;
+}
+impl Widget for Dial {
+    type Builder = Dial;
+    fn build(b: Dial, me: Handle<Self>, s: &mut Spawner<'_, Self>) -> Self {
+        *s.component_mut::<LayoutStyle>(me).unwrap() = sized(50.0, 50.0);
+        s.on::<NavAdjust>(me, |ctx, e| ctx.resource_mut::<Log>().adjusts.push(*e));
         b
     }
 }
@@ -470,6 +485,65 @@ fn back_and_menu_go_to_the_nearest_listener() {
     assert_eq!(f.log().backs, [screen]);
     assert_eq!(f.log().menus, [screen]);
     assert_eq!(f.log().unhandled, [f.win], "handled this time");
+}
+
+#[test]
+fn an_item_that_adjusts_takes_left_and_right_once_the_focus_shows() {
+    let mut f = fixture();
+    let (row, items) = f.row(1);
+    let dial = f.app.spawn_with(row, Dial, (NavItem(true),)).id();
+    let (_, below) = f.row(1);
+    f.focus(dial);
+    assert_eq!(f.go(Left), Some(dial));
+    assert_eq!(f.log().adjusts, [], "only shown");
+    assert_eq!(f.go(Left), Some(dial));
+    assert_eq!(f.go(Right), Some(dial));
+    assert_eq!(f.log().adjusts, [NavAdjust::Left, NavAdjust::Right]);
+    assert_eq!(f.go(Down), Some(below[0]), "the other moves leave it");
+    f.show(items[0]);
+    assert_eq!(f.go(Right), Some(dial), "and moves reach it");
+}
+
+#[test]
+fn an_item_around_a_dial_adjusts_it() {
+    let mut f = fixture();
+    let (_, items) = f.row(2);
+    let inner = f.app.spawn(items[0], Dial).id();
+    f.show(items[0]);
+    assert_eq!(f.go(Right), Some(items[0]));
+    assert_eq!(f.log().adjusts, [NavAdjust::Right]);
+    f.app.remove(inner);
+    assert_eq!(f.go(Right), Some(items[1]), "moves again");
+}
+
+/// A control and, behind it, something that only hears taps.
+struct Panel(NodeId);
+struct PanelBuilder;
+impl Build for PanelBuilder {
+    type Widget = Panel;
+}
+impl Widget for Panel {
+    type Builder = PanelBuilder;
+    fn build(_: PanelBuilder, me: Handle<Self>, s: &mut Spawner<'_, Self>) -> Self {
+        let control = s.spawn(me, div().style(sized(50.0, 50.0)));
+        s.on::<Clicked>(me, |_, _| panic!("only by a tap"));
+        s.clickable(control, |ctx, _| {
+            ctx.resource_mut::<Log>().adjusts.push(NavAdjust::Left);
+        });
+        Panel(control.id())
+    }
+}
+
+#[test]
+fn clickable_makes_an_item_and_a_bare_listener_does_not() {
+    let mut f = fixture();
+    let panel = f.app.spawn(f.win, PanelBuilder);
+    let control = f.app.widget::<Panel>(panel).unwrap().0;
+    f.app.tick();
+    f.show(control);
+    f.app.signal(NavIntent::Activate);
+    f.app.tick();
+    assert_eq!(f.log().adjusts.len(), 1, "its handler ran");
 }
 
 #[test]

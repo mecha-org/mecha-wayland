@@ -2,12 +2,7 @@
 //! focus moves among what is under it.
 
 use app::{Component, NodeId};
-
-/// A node with `NavItem(true)` can have the navigation focus. Not the same
-/// as `interactivity::Focusable`, which is about where typing goes.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct NavItem(pub bool);
-impl Component for NavItem {}
+pub use interactivity::NavItem;
 
 /// How the focus moves among the items and groups nearest under a node.
 /// Moves go by where the members were laid out, not by their order in the

@@ -3,12 +3,12 @@ use interactivity::Contacts;
 use scroll::ScrollClock;
 
 use crate::focus::{self, NavFocus};
-use crate::group::{NavGroup, NavItem, Remembered};
+use crate::group::{NavGroup, Remembered};
 use crate::intent;
 use crate::keyboard;
 use crate::ring::{self, FocusRing, RingNode};
 
-/// Registers [`NavItem`] and [`NavGroup`], inserts [`NavFocus`], and
+/// Registers [`NavGroup`], inserts [`NavFocus`], and
 /// [`FocusRing`] unless one is present, and attaches the systems. Installs
 /// after `InteractivityModule` and `ScrollModule`.
 pub struct NavigationModule;
@@ -23,8 +23,7 @@ impl Module for NavigationModule {
             app.has_resource::<ScrollClock>(),
             "NavigationModule installs after ScrollModule"
         );
-        app.register_component::<NavItem>()
-            .register_component::<NavGroup>()
+        app.register_component::<NavGroup>()
             .register_component::<Remembered>()
             .init_resource::<NavFocus>()
             .init_resource::<FocusRing>()

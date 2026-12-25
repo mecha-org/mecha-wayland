@@ -55,10 +55,10 @@ impl Widget for Demo {
         let row = s.spawn_with(window, div().style(row), (NavGroup::row(),));
         for name in ["One", "Two"] {
             let button = push_button(s, row, b.font, name);
-            s.on::<Clicked>(button, move |ctx, _| say(ctx, name));
+            s.clickable(button, move |ctx, _| say(ctx, name));
         }
         let open = push_button(s, row, b.font, "Open dialog");
-        s.on::<Clicked>(open, |ctx, _| open_dialog(ctx));
+        s.clickable(open, |ctx, _| open_dialog(ctx));
 
         let field = input(b.font)
             .style(
@@ -67,7 +67,7 @@ impl Widget for Demo {
                     .padding_all(px(6.0)),
             )
             .color(TEXT);
-        s.spawn_with(window, field, (NavItem(true),));
+        s.spawn(window, field);
 
         // A `Scrollable` is a group like any other node.
         let list = s.spawn(
@@ -82,9 +82,9 @@ impl Widget for Demo {
                 .style(LayoutStyle::default().center().size(px(68.0), px(68.0)))
                 .background(TILE)
                 .radius(12.0);
-            let tile = s.spawn_with(grid, tile, (NavItem(true),));
+            let tile = s.spawn(grid, tile);
             s.spawn(tile, text(b.font, i.to_string()).color(TEXT));
-            s.on::<Clicked>(tile, move |ctx, _| say(ctx, &format!("Tile {i}")));
+            s.clickable(tile, move |ctx, _| say(ctx, &format!("Tile {i}")));
         }
 
         Demo {
@@ -111,7 +111,7 @@ fn push_button<W: Widget>(
         )
         .background(ACCENT)
         .radius(8.0);
-    let button = s.spawn_with(parent, look, (NavItem(true),));
+    let button = s.spawn(parent, look);
     s.spawn(button, text(font, label).color(TEXT));
     button
 }
@@ -158,7 +158,7 @@ impl Widget for Dialog {
             Paint::Quad(Quad::new(Color::rgb(0.28, 0.28, 0.33)).radius(16.0));
         for label in ["Cancel", "OK"] {
             let button = push_button(s, me, b.font, label);
-            s.on::<Clicked>(button, |ctx, _| {
+            s.clickable(button, |ctx, _| {
                 ctx.remove(ctx.handle());
             });
         }

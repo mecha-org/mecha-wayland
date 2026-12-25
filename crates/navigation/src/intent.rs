@@ -39,6 +39,27 @@ pub enum NavIntent {
 }
 impl Signal for NavIntent {}
 
+/// A move Left or Right, at the focused item if it listens for this, else
+/// at the first node under it that does: it changes the item, as a slider's
+/// value, instead of moving the focus.
+/// Such an item is left with Up, Down or Tab.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NavAdjust {
+    Left,
+    Right,
+}
+impl Event for NavAdjust {}
+
+impl NavAdjust {
+    fn from_direction(direction: NavDirection) -> Option<Self> {
+        match direction {
+            NavDirection::Left => Some(Self::Left),
+            NavDirection::Right => Some(Self::Right),
+            NavDirection::Up | NavDirection::Down => None,
+        }
+    }
+}
+
 /// [`NavIntent::Back`], at the nearest listener from the focused item up to
 /// its window, which handles it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,7 +98,13 @@ pub(crate) fn on_intent(app: &mut App, intent: &NavIntent) {
         return;
     };
     let to = match *intent {
-        NavIntent::Move(direction) => neighbour(app, window, direction),
+        NavIntent::Move(direction) => match NavAdjust::from_direction(direction) {
+            Some(adjust) if let Some(target) = adjusts(app, item) => {
+                app.emit(adjust, target);
+                None
+            }
+            _ => neighbour(app, window, direction),
+        },
         NavIntent::NextGroup => cycle(app, scope, item, |i, len| (i + 1) % len),
         NavIntent::PreviousGroup => cycle(app, scope, item, |i, len| (i + len - 1) % len),
         NavIntent::Activate => {
@@ -141,6 +168,14 @@ fn cycle(
         .and_then(|r| r.0)
         .filter(|m| run.items.contains(m))
         .or_else(|| run.items.first().copied())
+}
+
+/// Where a [`NavAdjust`] for `item` goes. An item made around a slider
+/// needs no forwarding.
+fn adjusts(app: &App, item: NodeId) -> Option<NodeId> {
+    std::iter::once(item)
+        .chain(app.descendants(item))
+        .find(|&id| app.listens::<NavAdjust>(id))
 }
 
 fn activate(app: &mut App, item: NodeId) {

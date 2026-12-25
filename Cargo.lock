@@ -582,12 +582,14 @@ dependencies = [
 name = "mechanix-widgets"
 version = "0.1.0"
 dependencies = [
+ "animation",
  "app",
  "atlas",
  "chrono",
  "geometry",
  "interactivity",
  "layout",
+ "navigation",
  "paint",
  "ring",
  "scroll",

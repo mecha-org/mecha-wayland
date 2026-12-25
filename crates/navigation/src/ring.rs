@@ -4,7 +4,7 @@
 use app::{App, NodeId, OnChanged, Resource};
 use geometry::{Color, Corners};
 use interactivity::{KeyboardWindow, PassInput};
-use layout::{LayoutStyle, px};
+use layout::{ComputedLayout, LayoutStyle, px};
 use paint::{Paint, Quad};
 use widgets::div;
 
@@ -82,12 +82,20 @@ pub(crate) fn sync(app: &mut App) {
     app.resource_mut::<RingNode>().0 = ring;
 }
 
+/// The corners `item` is seen with: its own, or, if it paints nothing, those
+/// of the first child that fills it, as a themed button's does.
 fn corners(app: &App, item: NodeId) -> Corners<f32> {
-    match app.component::<Paint>(item) {
-        Some(Paint::Quad(quad)) => quad.radii,
-        Some(Paint::Polychrome(sprite)) => sprite.radii,
-        _ => Corners::all(0.0),
-    }
+    let of = |id| match app.component::<Paint>(id) {
+        Some(Paint::Quad(quad)) => Some(quad.radii),
+        Some(Paint::Polychrome(sprite)) => Some(sprite.radii),
+        _ => None,
+    };
+    let rect = |id| app.component::<ComputedLayout>(id).map(|l| l.rect);
+    let filling = |&id: &NodeId| rect(id) == rect(item);
+    let children = app.children(item).unwrap_or_default();
+    of(item)
+        .or_else(|| children.iter().copied().filter(filling).find_map(of))
+        .unwrap_or(Corners::all(0.0))
 }
 
 pub(crate) fn on_keyboard_window(app: &mut App, _: &OnChanged<KeyboardWindow>) {

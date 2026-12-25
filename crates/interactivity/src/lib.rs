@@ -50,6 +50,12 @@
 //!   captured node that listens for it: a button inside a tappable card
 //!   handles its own click. There is no check that the contact is still
 //!   within the captured set's bounds at release time.
+//! - [`Clicked`] says a tap landed on a node, not that the node is a
+//!   control: a backdrop listens for it too. A control is a node with
+//!   [`NavItem`]`(true)`, which the `navigation` crate can focus and
+//!   activate. Themed buttons, sliders and text fields are controls by
+//!   themselves; [`clickable`](SpawnerClickableExt::clickable) makes any
+//!   other node one as it adds the listener.
 //! - Every [`ContactInput`] carries the Wayland event's millisecond
 //!   `time`; [`Press`], [`PressMoved`] and [`Release`] pass it on
 //!   unchanged. It wraps at
@@ -121,6 +127,7 @@
 mod claim;
 mod contact;
 mod contacts;
+mod control;
 mod events;
 mod hit_test;
 mod keyboard;
@@ -129,6 +136,7 @@ mod module;
 pub use claim::{ContactClaimed, ContextClaim, GrabPresses};
 pub use contact::{ContactId, ContactInput, ContactPhase};
 pub use contacts::Contacts;
+pub use control::{NavItem, SpawnerClickableExt};
 pub use events::{
     Clicked, Enter, Exit, KeyPress, KeyRelease, KeyRepeat, Press, PressCancelled, PressMoved,
     Release,
@@ -143,7 +151,7 @@ pub mod prelude {
     pub use crate::{
         Clicked, ContactClaimed, ContactId, ContactInput, ContactPhase, Contacts, ContextClaim,
         Enter, Exit, Focusable, GrabPresses, InteractivityModule, KeyMeaning, KeyPress, KeyRelease,
-        KeyRepeat, KeyState, KeyboardFocus, KeyboardInput, KeyboardWindow, Modifiers, PassInput,
-        Press, PressCancelled, PressMoved, Release,
+        KeyRepeat, KeyState, KeyboardFocus, KeyboardInput, KeyboardWindow, Modifiers, NavItem,
+        PassInput, Press, PressCancelled, PressMoved, Release, SpawnerClickableExt,
     };
 }

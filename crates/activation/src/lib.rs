@@ -105,7 +105,6 @@ pub fn request_activation_token(app: &mut App, app_id: &str) -> TokenRequest {
         activation.last += 1;
         (TokenRequest(activation.last), activation.global)
     };
-    let global = global.filter(|_| app.has_resource::<Wayland>());
     let Some(global) = global else {
         app.signal(ActivationToken {
             request,

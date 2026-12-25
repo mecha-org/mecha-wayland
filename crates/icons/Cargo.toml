@@ -1,0 +1,15 @@
+[package]
+name = "icons"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+app.workspace = true
+atlas = { workspace = true, features = ["svg"] }
+geometry.workspace = true
+layout.workspace = true
+theme.workspace = true
+widgets.workspace = true
+
+[dev-dependencies]
+png.workspace = true

@@ -6,6 +6,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+activation.workspace = true
 animation.workspace = true
 app.workspace = true
 config.workspace = true
@@ -14,6 +15,7 @@ logind.workspace = true
 atlas = { workspace = true, features = ["svg"] }
 geometry.workspace = true
 gles.workspace = true
+icons.workspace = true
 interactivity.workspace = true
 layout.workspace = true
 paint.workspace = true
@@ -43,6 +45,7 @@ members = [
     "crates/geometry",
     "crates/gles",
     "crates/etna2d",
+    "crates/icons",
     "crates/interactivity",
     "crates/layout",
     "crates/paint",
@@ -57,6 +60,7 @@ members = [
     "crates/theme",
     "crates/text-input",
     "crates/toplevels",
+    "crates/activation",
     "crates/mechanix-widgets",
     "crates/logind",
 ]
@@ -71,6 +75,7 @@ atlas = { path = "crates/atlas" }
 geometry = { path = "crates/geometry" }
 gles = { path = "crates/gles" }
 etna2d = { path = "crates/etna2d" }
+icons = { path = "crates/icons" }
 interactivity = { path = "crates/interactivity" }
 layout = { path = "crates/layout" }
 paint = { path = "crates/paint" }
@@ -85,6 +90,7 @@ window = { path = "crates/window" }
 theme = { path = "crates/theme" }
 text-input = { path = "crates/text-input" }
 toplevels = { path = "crates/toplevels" }
+activation = { path = "crates/activation" }
 mechanix-widgets = { path = "crates/mechanix-widgets" }
 logind = { path = "crates/logind" }
 chrono = "0.4"

@@ -497,11 +497,16 @@ fn gen_request(iface: &str, opcode: u16, req: &Message) -> TokenStream {
         quote! { #f }
     });
 
+    let destroy = (req.message_type == Some(MessageType::Destructor)).then(|| {
+        quote! { wl.mark_destroyed(self.0); }
+    });
+
     quote! {
         #rdoc
         pub fn #mname(self, wl: &mut Wayland, #(#params),*) #ret_type {
             #alloc
             wl.request(self.0, #opcode, |w| { let _ = &w; #(#writes)* });
+            #destroy
             #ret
         }
     }

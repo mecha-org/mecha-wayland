@@ -16,6 +16,8 @@ jobs:
     name: fmt, clippy, tests
     runs-on: ubuntu-latest
     steps:
+      - name: System libraries
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:

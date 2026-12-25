@@ -40,10 +40,10 @@
       While in effect, surfaces stack front to back by role, in this order:
 
       1. prompt (and its scrim, directly beneath it)
-      2. edge
-      3. bar
-      4. osd
-      5. panel
+      2. bar
+      3. osd
+      4. panel
+      5. edge
       6. osk
       7. view
       8. overlay-layer surfaces without a role
@@ -94,22 +94,23 @@
       </entry>
       <entry name="osk" value="2" summary="on-screen keyboard">
         <description summary="on-screen keyboard">
-          An on-screen keyboard. It stacks above views and below panels,
-          except while a surface whose role stacks above it has keyboard
-          focus: then it stacks directly above that role, so the surface can
-          be typed into, and stays below the roles above that one.
+          An on-screen keyboard. It stacks above views and below edge regions
+          and panels, except while a surface whose role stacks above it has
+          keyboard focus: then it stacks directly above that role, so the
+          surface can be typed into, and stays below the roles above that one.
         </description>
       </entry>
       <entry name="osd" value="3" summary="on-screen display">
         <description summary="on-screen display">
           Short-lived feedback such as a volume or brightness indicator. It
-          stacks above panels, the keyboard and views, below bars.
+          stacks above panels, edge regions, the keyboard and views, below
+          bars.
         </description>
       </entry>
       <entry name="bar" value="4" summary="status bar">
         <description summary="status bar">
           Persistent shell chrome such as a status bar, usually with an
-          exclusive zone. It stacks above OSDs, below edge regions.
+          exclusive zone. It stacks above OSDs, below prompts.
         </description>
       </entry>
       <entry name="edge" value="5" summary="edge gesture region">
@@ -119,9 +120,10 @@
           surface is anchored to it, and to both edges beside it or to
           neither. Swipes away from that edge, towards the middle, are inward.
 
-          Edge regions stack above bars, below prompts. The compositor need
-          not draw them, so their content may never be shown: it still sends
-          frame callbacks, and answers wp_presentation feedback as discarded.
+          Edge regions stack above the keyboard and views, below panels. The
+          compositor need not draw them, so their content may never be shown:
+          it still sends frame callbacks, and answers wp_presentation feedback
+          as discarded.
 
           Pointer input passes through to what is beneath. A touch that
           begins on the region is held until the compositor decides whose it
@@ -145,11 +147,10 @@
       <entry name="panel" value="7" summary="shell panel over apps and the keyboard">
         <description summary="shell panel over apps and the keyboard">
           A shell surface that slides over whatever is shown, such as quick
-          settings or a notification shade. It stacks above the keyboard
-          (unless a panel has keyboard focus: see osk), views and every
-          toplevel, and below OSDs, bars, edge regions and
-          prompts, so the status bar stays in view over it. Input reaches it
-          as layer shell defines.
+          settings or a notification shade. It stacks above edge regions, the
+          keyboard (unless a panel has keyboard focus: see osk), views and
+          every toplevel, and below OSDs, bars and prompts, so the status bar
+          stays in view over it. Input reaches it as layer shell defines.
         </description>
       </entry>
     </enum>
@@ -246,7 +247,7 @@
     <request name="set_scrim">
       <description summary="dim and block everything beneath the surface">
         Draw a solid full-output backdrop of the given colour directly
-        beneath prompts (above edges, bars and everything below) while this
+        beneath prompts (above bars and everything below) while this
         surface is mapped and not hidden, and block pointer and touch input
         (including edge gestures) from reaching anything beneath the
         backdrop.

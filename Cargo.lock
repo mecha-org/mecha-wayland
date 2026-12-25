@@ -3,6 +3,15 @@
 version = 4
 
 [[package]]
+name = "activation"
+version = "0.1.0"
+dependencies = [
+ "app",
+ "ring",
+ "wayland",
+]
+
+[[package]]
 name = "adler2"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -404,6 +413,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "icons"
+version = "0.1.0"
+dependencies = [
+ "app",
+ "atlas",
+ "geometry",
+ "layout",
+ "png 0.18.1",
+ "theme",
+ "widgets",
+]
+
+[[package]]
 name = "imagesize"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -551,6 +573,7 @@ dependencies = [
 name = "mecha-wayland"
 version = "0.1.0"
 dependencies = [
+ "activation",
  "animation",
  "app",
  "atlas",
@@ -558,6 +581,7 @@ dependencies = [
  "dbus",
  "geometry",
  "gles",
+ "icons",
  "interactivity",
  "layout",
  "libc",

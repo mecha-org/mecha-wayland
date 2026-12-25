@@ -51,9 +51,13 @@
       <description summary="grab an accelerator">
         Grab an accelerator. The answer is a grabbed event with its action
         id, or a grab_failed event.
+
+        With Shift, the keysym is the shifted one: A, not a. Caps Lock makes
+        no difference. While every output is off, only accelerators on the
+        XF86 keysyms (power, volume, media) are reported.
       </description>
       <arg name="accelerator" type="string"
-           summary="modifiers in angle brackets, then an XKB keysym name: &lt;Super&gt;&lt;Shift&gt;a, XF86AudioRaiseVolume"/>
+           summary="modifiers in angle brackets, then an XKB keysym name: &lt;Super&gt;&lt;Shift&gt;A, XF86AudioRaiseVolume"/>
     </request>
 
     <request name="ungrab">

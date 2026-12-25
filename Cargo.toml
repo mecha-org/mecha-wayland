@@ -15,6 +15,7 @@ logind.workspace = true
 atlas = { workspace = true, features = ["svg"] }
 geometry.workspace = true
 gles.workspace = true
+icons.workspace = true
 interactivity.workspace = true
 layout.workspace = true
 paint.workspace = true
@@ -44,6 +45,7 @@ members = [
     "crates/geometry",
     "crates/gles",
     "crates/etna2d",
+    "crates/icons",
     "crates/interactivity",
     "crates/layout",
     "crates/paint",
@@ -73,6 +75,7 @@ atlas = { path = "crates/atlas" }
 geometry = { path = "crates/geometry" }
 gles = { path = "crates/gles" }
 etna2d = { path = "crates/etna2d" }
+icons = { path = "crates/icons" }
 interactivity = { path = "crates/interactivity" }
 layout = { path = "crates/layout" }
 paint = { path = "crates/paint" }

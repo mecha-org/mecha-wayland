@@ -45,8 +45,8 @@ pub fn fixture_hicolor(data_dir: &std::path::Path) -> PathBuf {
 }
 
 /// Signalled when icons looked up before may differ now: the theme became
-/// another or its files changed, or the palette changed with icons drawn
-/// in it. Whatever shows icons looks them up again. (A rescale needs
+/// another or its files changed, or the palette changed (masks take the
+/// tint they are shown in). Whatever shows icons looks them up again. (A rescale needs
 /// nothing: the atlas rasterizes SVG sprites again itself.)
 pub struct IconsChanged;
 impl Signal for IconsChanged {}
@@ -516,10 +516,12 @@ mod tests {
         assert_eq!(after[0], before[0], "the mask stays");
         assert_ne!(after[1], before[1], "the baked one is drawn again");
         assert_eq!(after[2], before[2], "the plain one stays");
-        // Nothing left drawn in the palette: nothing to look up again.
-        let mut plain_only = cache_in(Palette::of(&MechanixTheme::dark()));
-        load(&mut plain_only, &plain);
-        assert!(!plain_only.set_palette(Palette::of(&MechanixTheme::light())));
+        // With only masks and plain icons, a new palette is still news:
+        // the masks are tinted where they are shown.
+        let mut masks_only = cache_in(Palette::of(&MechanixTheme::dark()));
+        load(&mut masks_only, &mask);
+        load(&mut masks_only, &plain);
+        assert!(masks_only.set_palette(Palette::of(&MechanixTheme::light())));
     }
 
     #[test]

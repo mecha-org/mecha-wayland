@@ -134,21 +134,21 @@ impl IconCache {
         self.slots.clear();
     }
 
-    /// Use `palette` from now on, forgetting the icons it was written into;
-    /// whether there were any, for whatever shows them to look them up
-    /// again. Masks, and icons drawn as they are, stay.
+    /// Use `palette` from now on, forgetting the icons it was written into
+    /// (masks, and icons drawn as they are, stay); whether it is another,
+    /// for whatever shows icons to look them up again: masks are tinted
+    /// where they are shown.
     pub(crate) fn set_palette(&mut self, palette: Palette) -> bool {
         if palette == self.palette {
             return false;
         }
         self.palette = palette;
-        let before = self.slots.len();
         self.slots.retain(|key, slot| {
             let baked =
                 matches!(slot, Slot::Ready(RowIcon::Image(_))) && key.file.recolor != Recolor::None;
             !baked
         });
-        self.slots.len() != before
+        true
     }
 }
 

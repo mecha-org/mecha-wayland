@@ -13,12 +13,13 @@ use app::{App, Module, NodeId};
 use crate::claim::{ContactClaimed, GrabPresses};
 use crate::contact::{ContactId, ContactInput, ContactPhase};
 use crate::contacts::{Contacts, HitSet};
+use crate::control::NavItem;
 use crate::events::{
     Clicked, Enter, Exit, KeyPress, KeyRelease, KeyRepeat, Press, PressCancelled, PressMoved,
     Release,
 };
 use crate::hit_test::{PassInput, hit_test};
-use crate::keyboard::{Focusable, KeyState, KeyboardFocus, KeyboardInput};
+use crate::keyboard::{Focusable, KeyState, KeyboardFocus, KeyboardInput, KeyboardWindow};
 
 /// `presentation` is trusted to know which surface an input came from; a
 /// stale or non-`Window` id here is its bug, not this crate's. `hit_test`
@@ -31,8 +32,8 @@ fn trusted_window(app: &App, window: NodeId) {
     );
 }
 
-/// Registers the `Contacts` and `KeyboardFocus` resources, the
-/// `GrabPresses` and `Focusable` components, and the systems that turn a `ContactInput`
+/// Registers the `Contacts`, `KeyboardFocus` and `KeyboardWindow` resources, the
+/// `PassInput`, `GrabPresses`, `Focusable` and `NavItem` components, and the systems that turn a `ContactInput`
 /// into `Press`/`PressMoved`/`PressCancelled`/`Release`/`Enter`/`Exit`/
 /// `Clicked`, and a `KeyboardInput` into `KeyPress`/`KeyRepeat`/
 /// `KeyRelease`. Installs after `WindowModule` and `PaintModule`.
@@ -42,9 +43,11 @@ impl Module for InteractivityModule {
     fn install(self, app: &mut App) {
         app.init_resource::<Contacts>()
             .init_resource::<KeyboardFocus>()
+            .init_resource::<KeyboardWindow>()
             .register_component::<PassInput>()
             .register_component::<GrabPresses>()
             .register_component::<Focusable>()
+            .register_component::<NavItem>()
             .system(on_moved)
             .system(on_pressed)
             .system(on_released)
@@ -243,7 +246,7 @@ fn on_released(app: &mut App, input: &ContactInput) {
         // The innermost listener handles the click; its ancestors don't.
         app.emit_first(
             Clicked {
-                contact: input.contact,
+                contact: Some(input.contact),
                 position: input.position,
             },
             &captured[..],

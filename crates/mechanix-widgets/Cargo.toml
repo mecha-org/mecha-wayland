@@ -9,6 +9,7 @@ atlas.workspace = true
 geometry.workspace = true
 interactivity.workspace = true
 layout.workspace = true
+navigation.workspace = true
 paint.workspace = true
 scroll.workspace = true
 theme.workspace = true
@@ -17,5 +18,6 @@ widgets.workspace = true
 chrono.workspace = true
 
 [dev-dependencies]
+animation.workspace = true
 ring.workspace = true
 window.workspace = true

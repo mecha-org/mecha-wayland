@@ -4,6 +4,7 @@ use crate::text::{Text, TextContextExt, text};
 use app::{Build, Context, Handle, Spawner, Widget};
 use atlas::SpriteId;
 use geometry::{Color, Corners, Insets, Size};
+use interactivity::NavItem;
 use layout::{LayoutStyle, StyleContext, Val, px};
 use std::ops::Deref;
 use theme::{ColorRole, Shape, Spacing, SpawnerThemeExt, TextVariant, ThemeReader};
@@ -734,6 +735,7 @@ impl Widget for Button {
         };
 
         *s.component_mut::<LayoutStyle>(me).unwrap() = LayoutStyle::default();
+        *s.component_mut::<NavItem>(me).unwrap() = NavItem(!b.props.is_disabled());
 
         let mut button_style = b.style.unwrap_or_else(|| {
             LayoutStyle::default()
@@ -916,6 +918,9 @@ impl ButtonContextExt for Context<'_, Button> {
             return;
         }
         self.me().props.state = state;
+        if let Some(mut item) = self.component_mut::<NavItem>() {
+            item.set_if_neq(NavItem(state != WidgetState::Disabled));
+        }
         sync_visuals(self);
     }
 
@@ -1168,7 +1173,8 @@ mod tests {
         let mut app = App::new();
         app.add_module(MechanixTheme::dark());
         app.add_module(LayoutModule);
-        app.add_module(PaintModule);
+        app.add_module(PaintModule)
+            .register_component::<interactivity::NavItem>();
 
         let mut atlas = Atlas::new();
         let font_id = atlas
@@ -1262,7 +1268,8 @@ mod tests {
         let mut app = App::new();
         app.add_module(MechanixTheme::dark());
         app.add_module(LayoutModule);
-        app.add_module(PaintModule);
+        app.add_module(PaintModule)
+            .register_component::<interactivity::NavItem>();
 
         let mut atlas = Atlas::new();
         let font_id = atlas
@@ -1393,7 +1400,8 @@ mod tests {
         let mut app = App::new();
         app.add_module(MechanixTheme::dark());
         app.add_module(LayoutModule);
-        app.add_module(PaintModule);
+        app.add_module(PaintModule)
+            .register_component::<interactivity::NavItem>();
 
         let mut atlas = Atlas::new();
         let font_id = atlas
@@ -1474,7 +1482,8 @@ mod tests {
         let mut app = App::new();
         app.add_module(MechanixTheme::dark());
         app.add_module(LayoutModule);
-        app.add_module(PaintModule);
+        app.add_module(PaintModule)
+            .register_component::<interactivity::NavItem>();
 
         let mut atlas = Atlas::new();
         let font_id = atlas

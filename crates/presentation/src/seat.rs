@@ -13,7 +13,8 @@ use std::time::{Duration, Instant};
 use app::prelude::*;
 use geometry::Point;
 use interactivity::{
-    ContactId, ContactInput, ContactPhase, KeyMeaning, KeyState, KeyboardInput, Modifiers,
+    ContactId, ContactInput, ContactPhase, KeyMeaning, KeyState, KeyboardInput, KeyboardWindow,
+    Modifiers,
 };
 use ring::{IoEvent, Ring, Token};
 use wayland::prelude::*;
@@ -107,7 +108,7 @@ impl Seat {
     }
 }
 
-/// Drop the pointer focus and touches held on removed windows. Their
+/// Drop the pointer and keyboard focus and touches held on removed windows. Their
 /// surfaces are destroyed, so whatever the compositor still sends for
 /// them (motion before the next `Enter`, a touch's `Up`) would name a
 /// window that no longer exists.
@@ -117,6 +118,13 @@ pub(crate) fn drop_removed_windows(app: &mut App) {
         (seat.pointer_focus.take(), std::mem::take(&mut seat.touches))
     };
     touches.retain(|_, (w, _)| app.is_live(*w));
+    if app
+        .resource::<KeyboardWindow>()
+        .0
+        .is_some_and(|w| !app.is_live(w))
+    {
+        set_keyboard_window(app, None);
+    }
     let pointer = pointer.filter(|(w, _)| app.is_live(*w));
     let mut seat = app.resource_mut::<Seat>();
     seat.pointer_focus = pointer;
@@ -321,9 +329,9 @@ pub(crate) fn on_touch(app: &mut App, e: &WlTouchEvent) {
 /// keycode through xkb into a `KeyMeaning` and signal it.
 /// `RepeatInfo` sets the client-side repeat rate; a held key that
 /// repeats per the keymap signals `Repeated` from a ring timer (see
-/// [`on_repeat_timer`]). `Enter` is dropped and `Leave` only stops the
-/// repeat: keyboard focus is the `interactivity` crate's concern,
-/// surfaced as `KeyboardFocus`.
+/// [`on_repeat_timer`]). `Enter` and `Leave` keep `KeyboardWindow`, and
+/// `Leave` stops the repeat; which node has the focus (`KeyboardFocus`)
+/// is the `interactivity` crate's concern.
 pub(crate) fn on_keyboard(app: &mut App, e: &WlKeyboardEvent) {
     match e {
         WlKeyboardEvent::Keymap {
@@ -397,11 +405,22 @@ pub(crate) fn on_keyboard(app: &mut App, e: &WlKeyboardEvent) {
             seat.repeat.rate = *rate;
             seat.repeat.delay = *delay;
         }
+        WlKeyboardEvent::Enter { surface, .. } => {
+            let window = app.resource::<Surfaces>().window_of(surface.id());
+            set_keyboard_window(app, window);
+        }
         WlKeyboardEvent::Leave { .. } => {
             app.resource_mut::<Seat>().repeat.held = None;
+            set_keyboard_window(app, None);
         }
-        // `Enter` (compositor surface focus) has nowhere to go.
-        _ => {}
+    }
+}
+
+/// Record the window with the keyboard. Unchanged, no write:
+/// `OnChanged<KeyboardWindow>` only for a move.
+fn set_keyboard_window(app: &mut App, window: Option<NodeId>) {
+    if app.resource::<KeyboardWindow>().0 != window {
+        app.resource_mut::<KeyboardWindow>().0 = window;
     }
 }
 
@@ -491,31 +510,69 @@ fn decode(seat: &Seat, key: u32) -> KeyMeaning {
     };
     let keycode = xkb::Keycode::new(key + 8);
     let sym = xkb.state.key_get_one_sym(keycode).raw();
-    use xkb::keysyms::*;
-    if sym == KEY_BackSpace {
-        KeyMeaning::Backspace
-    } else if sym == KEY_Delete {
-        KeyMeaning::Delete
-    } else if sym == KEY_Left {
-        KeyMeaning::Left
-    } else if sym == KEY_Right {
-        KeyMeaning::Right
-    } else if sym == KEY_Home {
-        KeyMeaning::Home
-    } else if sym == KEY_End {
-        KeyMeaning::End
-    } else if sym == KEY_Return || sym == KEY_KP_Enter {
-        KeyMeaning::Enter
+    if let Some(meaning) = named(sym) {
+        return meaning;
+    }
+    // Control modifiers suppress text: Ctrl+C is "copy", not 'c'.
+    if seat.modifiers.ctrl || seat.modifiers.alt || seat.modifiers.logo {
+        return KeyMeaning::None;
+    }
+    let text = xkb.state.key_get_utf8(keycode);
+    if text.is_empty() {
+        KeyMeaning::None
     } else {
-        // Control modifiers suppress text: Ctrl+C is "copy", not 'c'.
-        if seat.modifiers.ctrl || seat.modifiers.alt || seat.modifiers.logo {
-            return KeyMeaning::None;
+        KeyMeaning::Text(text)
+    }
+}
+
+/// The meaning of a key that is not text, by its keysym.
+#[allow(non_upper_case_globals)]
+fn named(sym: u32) -> Option<KeyMeaning> {
+    use xkb::keysyms::*;
+    // The keypad's keys, with Num Lock off, mean what the main ones do.
+    Some(match sym {
+        KEY_BackSpace => KeyMeaning::Backspace,
+        KEY_Delete | KEY_KP_Delete => KeyMeaning::Delete,
+        KEY_Left | KEY_KP_Left => KeyMeaning::Left,
+        KEY_Right | KEY_KP_Right => KeyMeaning::Right,
+        KEY_Up | KEY_KP_Up => KeyMeaning::Up,
+        KEY_Down | KEY_KP_Down => KeyMeaning::Down,
+        KEY_Home | KEY_KP_Home => KeyMeaning::Home,
+        KEY_End | KEY_KP_End => KeyMeaning::End,
+        KEY_Page_Up | KEY_KP_Page_Up => KeyMeaning::PageUp,
+        KEY_Page_Down | KEY_KP_Page_Down => KeyMeaning::PageDown,
+        KEY_Return | KEY_KP_Enter => KeyMeaning::Enter,
+        // Shift+Tab is a keysym of its own.
+        KEY_Tab | KEY_KP_Tab | KEY_ISO_Left_Tab => KeyMeaning::Tab,
+        KEY_Escape => KeyMeaning::Escape,
+        KEY_Menu => KeyMeaning::Menu,
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `sym`'s meaning, with the text xkb gives for it: `Escape` and `Tab`
+    /// have control characters for text, which must not reach a field.
+    #[test]
+    fn navigation_keys_have_meanings_of_their_own() {
+        use xkb::keysyms::*;
+        for (sym, meaning) in [
+            (KEY_Up, KeyMeaning::Up),
+            (KEY_KP_Down, KeyMeaning::Down),
+            (KEY_Page_Up, KeyMeaning::PageUp),
+            (KEY_Page_Down, KeyMeaning::PageDown),
+            (KEY_Escape, KeyMeaning::Escape),
+            (KEY_Tab, KeyMeaning::Tab),
+            (KEY_ISO_Left_Tab, KeyMeaning::Tab),
+            (KEY_Menu, KeyMeaning::Menu),
+            (KEY_Return, KeyMeaning::Enter),
+        ] {
+            assert_eq!(named(sym), Some(meaning), "{sym:#x}");
         }
-        let text = xkb.state.key_get_utf8(keycode);
-        if text.is_empty() {
-            KeyMeaning::None
-        } else {
-            KeyMeaning::Text(text)
-        }
+        assert_eq!(named(KEY_a), None);
+        assert_eq!(named(KEY_KP_4), None, "a digit with Num Lock on");
     }
 }

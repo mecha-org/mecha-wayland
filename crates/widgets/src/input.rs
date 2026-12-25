@@ -38,7 +38,7 @@ use app::{Build, Context, Event, Handle, Widget};
 use atlas::{Atlas, FontId};
 use bitflags::bitflags;
 use geometry::Color;
-use interactivity::{Focusable, KeyMeaning, KeyPress, KeyRepeat, Press};
+use interactivity::{Focusable, KeyMeaning, KeyPress, KeyRepeat, NavItem, Press};
 use layout::{ComputedLayout, LayoutStyle, StyleContext, px};
 use paint::{Paint, PaintContext, Quad};
 use zeroize::{Zeroize, Zeroizing};
@@ -619,6 +619,7 @@ impl Widget for Input {
     ) -> Self {
         // A press takes the keyboard focus here.
         *s.component_mut::<Focusable>(me).unwrap() = Focusable(true);
+        *s.component_mut::<NavItem>(me).unwrap() = NavItem(true);
         let mut container = div().border(b.border.0, b.border.1).style(b.style);
         if let Some(bg) = b.background {
             container = container.background(bg);
@@ -856,6 +857,9 @@ impl InputContext for Context<'_, Input> {
         };
         if let Some(mut f) = self.component_mut::<Focusable>() {
             *f = Focusable(!disabled);
+        }
+        if let Some(mut item) = self.component_mut::<NavItem>() {
+            *item = NavItem(!disabled);
         }
         let color = if disabled {
             color.with_alpha(color.a * DISABLED_OPACITY)

@@ -563,6 +563,7 @@ dependencies = [
  "libc",
  "logind",
  "mechanix-widgets",
+ "navigation",
  "paint",
  "presentation",
  "render",
@@ -581,12 +582,14 @@ dependencies = [
 name = "mechanix-widgets"
 version = "0.1.0"
 dependencies = [
+ "animation",
  "app",
  "atlas",
  "chrono",
  "geometry",
  "interactivity",
  "layout",
+ "navigation",
  "paint",
  "ring",
  "scroll",
@@ -673,6 +676,22 @@ dependencies = [
  "serde",
  "thiserror",
  "toml",
+]
+
+[[package]]
+name = "navigation"
+version = "0.1.0"
+dependencies = [
+ "animation",
+ "app",
+ "atlas",
+ "geometry",
+ "interactivity",
+ "layout",
+ "paint",
+ "scroll",
+ "widgets",
+ "window",
 ]
 
 [[package]]

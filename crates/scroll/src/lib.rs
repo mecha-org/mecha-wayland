@@ -14,7 +14,8 @@
 //! - The offset is the `layout::Viewport` the build writes, `clip` on:
 //!   render and the hit test shift the children by it and cut them to
 //!   the padding box. It grows as the content moves toward its end.
-//!   Nothing relays out while scrolling. There is no API to read or set it.
+//!   Nothing relays out while scrolling. There is no API to read or set
+//!   it; [`ScrollIntoView`] moves it to show a node.
 //! - A frame where only the offset moved reuses the last one: the
 //!   backend copies it shifted and draws just the strip that came into
 //!   view. That holds only while the `Scrollable` sits on one flat colour
@@ -111,7 +112,7 @@ mod velocity;
 
 #[doc(hidden)]
 pub use module::ScrollClock;
-pub use module::ScrollModule;
+pub use module::{ScrollIntoView, ScrollModule};
 #[doc(hidden)]
 pub use physics::Tuning;
 pub use scrollable::{
@@ -122,7 +123,7 @@ pub use velocity::VelocityTracker;
 
 pub mod prelude {
     pub use crate::{
-        Axis, Overscroll, ScrollModule, Scrollable, ScrollableBuilder, ScrollableContextExt,
-        scrollable,
+        Axis, Overscroll, ScrollIntoView, ScrollModule, Scrollable, ScrollableBuilder,
+        ScrollableContextExt, scrollable,
     };
 }

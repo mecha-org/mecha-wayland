@@ -503,19 +503,25 @@ fn on_removed(app: &mut App, r: &Removed) {
     }
 }
 
-/// A moved subtree draws in its new window as if new: its records are of
-/// its old place, maybe in another window. The old window clears it at
-/// its next frame (see [`on_frame`]); `WindowModule` asks for both.
+/// A moved subtree draws again. Within a window it keeps its records, for
+/// the walk to clear its old place by. In a new window it draws as if new,
+/// since they are of the old one, which clears it at its next frame (see
+/// [`on_frame`]). `WindowModule` asks for both frames.
 fn on_moved(app: &mut App, m: &Moved) {
     if !app.is_live(m.id) {
         return;
     }
+    let window = |id| app.component::<InWindow>(id).and_then(|w| w.0);
+    // With the old parent gone there is no telling: a record too many only
+    // draws more than it must.
+    let same_window = !app.is_live(m.from) || window(m.from) == window(m.to);
     let subtree: Vec<NodeId> = std::iter::once(m.id).chain(app.descendants(m.id)).collect();
     for node in subtree {
         if let Some(mut d) = app.component_mut::<Drawn>(node) {
+            let kept = if same_window { *d } else { Drawn::default() };
             *d = Drawn {
                 dirty: true,
-                ..Drawn::default()
+                ..kept
             };
         }
     }

@@ -278,7 +278,7 @@ mod tests {
 
         app.emit(
             Clicked {
-                contact: ContactId::Mouse,
+                contact: Some(ContactId::Mouse),
                 position: Point::ZERO,
             },
             button,

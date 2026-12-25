@@ -71,6 +71,7 @@ fn app() -> App {
         .add_module(PaintModule)
         // `InteractivityModule`'s, for the input; the rest needs windows.
         .register_component::<interactivity::Focusable>()
+        .register_component::<interactivity::NavItem>()
         .system(log_painted)
         .system(log_moved);
     app.insert_resource(Atlas::new());

@@ -2,8 +2,11 @@ use crate::color::{ColorSource, IntoColorSource};
 use crate::text::{Text, TextContextExt, text};
 use app::{Build, Context, Event, Handle, OnChanged, Spawner, Widget};
 use geometry::{Color, Insets, Point, Rect};
-use interactivity::prelude::{ContactId, ContextClaim, Press, PressCancelled, PressMoved, Release};
+use interactivity::prelude::{
+    ContactId, ContextClaim, NavItem, Press, PressCancelled, PressMoved, Release,
+};
 use layout::{Align, ComputedLayout, Justify, LayoutStyle, Val, auto, px};
+use navigation::NavAdjust;
 use paint::{Paint, PaintContext, Quad};
 use theme::{ColorRole, SpawnerThemeExt, TextVariant, ThemeReader};
 use widgets::{Div, div};
@@ -111,6 +114,10 @@ pub fn default_value_format(value: f32) -> String {
 /// their normal opacity. The inactive ticks keep their color.
 pub const DISABLED_ACTIVE_OPACITY: f32 = 0.16;
 
+/// How many steps [`NavAdjust`] takes from one end to the other, unless
+/// [`SliderBuilder::step`] says how long one is.
+const DEFAULT_STEPS: f32 = 20.0;
+
 /// Default track length.
 pub const DEFAULT_LENGTH: Val = px(240.0);
 
@@ -187,7 +194,8 @@ impl TickSpec {
     }
 }
 
-/// Emitted when a press or drag changes the value.
+/// Emitted when a press, a drag or a [`NavAdjust`] changes the value.
+/// [`Slider::is_dragging`] tells the last apart: no release follows it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SliderChange {
     pub value: f32,
@@ -206,6 +214,8 @@ pub struct SliderBuilder {
     pub value: f32,
     pub min: f32,
     pub max: f32,
+    /// How far one [`NavAdjust`] goes; see [`step`](Self::step).
+    pub step: Option<f32>,
     /// Track length along the main axis: width when horizontal, height when vertical.
     /// `px` or `percent` (of the parent); `auto` leaves the axis to [`style`](Self::style).
     pub length: Val,
@@ -257,6 +267,7 @@ impl SliderBuilder {
             value: 0.0,
             min: 0.0,
             max: 1.0,
+            step: None,
             length: DEFAULT_LENGTH,
             tick_gap: None,
             tick_radius: None,
@@ -321,6 +332,13 @@ impl SliderBuilder {
     pub fn range(mut self, min: f32, max: f32) -> Self {
         self.min = min;
         self.max = max;
+        self
+    }
+
+    /// How much one [`NavAdjust`] changes the value: a twentieth of the
+    /// range unless set. Presses and drags have no steps.
+    pub fn step(mut self, step: f32) -> Self {
+        self.step = Some(step);
         self
     }
 
@@ -531,6 +549,7 @@ pub struct Slider {
     value: f32,
     min: f32,
     max: f32,
+    step: Option<f32>,
     /// Number of ticks, derived from the laid-out track length; see
     /// [`tick_count`](Self::tick_count).
     tick_count: usize,
@@ -866,6 +885,7 @@ impl Widget for Slider {
             value: b.value,
             min: b.min,
             max: b.max,
+            step: b.step,
             tick_count: slots,
             active_color: b.active_color,
             inactive_color: b.inactive_color,
@@ -902,6 +922,8 @@ impl Widget for Slider {
         s.on::<PressMoved>(me, on_press_moved);
         s.on::<Release>(me, |ctx, e: &Release| end_drag(ctx, e.contact));
         s.on::<PressCancelled>(me, |ctx, e: &PressCancelled| end_drag(ctx, e.contact));
+        s.on::<NavAdjust>(me, on_adjust);
+        *s.component_mut::<NavItem>(me).unwrap() = NavItem(b.interactive && !b.disabled);
         s.on_theme(me, sync_ticks);
 
         slider
@@ -1218,6 +1240,28 @@ fn set_from_pointer(ctx: &mut Context<'_, Slider>, pos: Point) -> bool {
         return false;
     };
     let value = me.value_at_fraction(fraction);
+    change(ctx, value)
+}
+
+/// Moves the value one step, unless something else moves it: a contact, or
+/// the host of a slider that isn't interactive.
+fn on_adjust(ctx: &mut Context<'_, Slider>, e: &NavAdjust) {
+    let me = ctx.me();
+    if me.disabled || !me.interactive || me.dragging.is_some() {
+        return;
+    }
+    let step = me.step.unwrap_or((me.max - me.min) / DEFAULT_STEPS);
+    let value = match e {
+        NavAdjust::Left => me.value - step,
+        NavAdjust::Right => me.value + step,
+    };
+    change(ctx, value);
+}
+
+/// Sets the value for the user: on a change, syncs the ticks and emits
+/// [`SliderChange`]. Returns whether it changed.
+fn change(ctx: &mut Context<'_, Slider>, value: f32) -> bool {
+    let me = ctx.me();
     if !me.set(value) {
         return false;
     }
@@ -1386,6 +1430,10 @@ impl SliderContextExt for Context<'_, Slider> {
         if disabled {
             me.dragging = None;
         }
+        let item = NavItem(me.interactive && !disabled);
+        if let Some(mut c) = self.component_mut::<NavItem>() {
+            c.set_if_neq(item);
+        }
         sync_ticks(self);
     }
 
@@ -1465,6 +1513,7 @@ mod tests {
             value,
             min,
             max,
+            step: None,
             tick_count,
             active_color: None,
             inactive_color: None,
@@ -1780,6 +1829,7 @@ mod tests {
         let mut app = App::new();
         app.add_module(layout::LayoutModule)
             .add_module(paint::PaintModule)
+            .register_component::<interactivity::NavItem>()
             .add_module(MechanixTheme::dark());
         let s = app.spawn(
             app.root(),
@@ -1816,6 +1866,7 @@ mod tests {
         let mut app = App::new();
         app.add_module(LayoutModule)
             .add_module(PaintModule)
+            .register_component::<interactivity::NavItem>()
             .add_module(MechanixTheme::dark());
         app.insert_resource(atlas::Atlas::new());
 
@@ -1878,6 +1929,7 @@ mod tests {
         let mut app = App::new();
         app.add_module(LayoutModule)
             .add_module(PaintModule)
+            .register_component::<interactivity::NavItem>()
             .add_module(MechanixTheme::dark());
         app.insert_resource(atlas::Atlas::new());
 
@@ -2517,6 +2569,35 @@ mod tests {
         let me = app.widget::<Slider>(s).unwrap();
         assert_eq!(me.value(), 0.0);
         assert!(!me.is_thumb_shown());
+    }
+
+    #[test]
+    fn adjusting_steps_the_value_and_says_so() {
+        #[derive(Default)]
+        struct Changes(Vec<f32>);
+        impl app::Resource for Changes {}
+
+        let (mut app, root) = pressable_app();
+        app.init_resource::<Changes>().system(
+            |app: &mut app::App, e: &app::Emitted<SliderChange>| {
+                app.resource_mut::<Changes>().0.push(e.event.value);
+            },
+        );
+        let mut values = |b: SliderBuilder, adjusts: &[NavAdjust]| {
+            let s = app.spawn(root, b.range(0.0, 100.0));
+            for &adjust in adjusts {
+                app.emit(adjust, s);
+            }
+            app.tick();
+            std::mem::take(&mut app.resource_mut::<Changes>().0)
+        };
+        use NavAdjust::{Left, Right};
+        let at = |value| slider().value(value);
+        assert_eq!(values(at(50.0), &[Right, Left, Left]), [55.0, 50.0, 45.0]);
+        assert_eq!(values(at(50.0).step(2.0), &[Right]), [52.0]);
+        assert_eq!(values(at(97.0), &[Right, Right]), [100.0], "then the end");
+        assert_eq!(values(at(50.0).disabled(true), &[Right]), []);
+        assert_eq!(values(at(50.0).interactive(false), &[Right]), []);
     }
 
     #[test]

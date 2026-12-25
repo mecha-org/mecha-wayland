@@ -48,7 +48,8 @@
 //!
 //! - [`NavIntent::Move`] to the Left or Right emits [`NavAdjust`] at an item
 //!   that listens for it, such as a slider, or at the first listener under
-//!   the item. Any other move goes on to the neighbour.
+//!   the item. Any other move goes on to the neighbour. With none, it signals
+//!   [`MoveUnhandled`].
 //! - [`NavIntent::Activate`] emits `interactivity::Clicked` at the item,
 //!   and at nothing else. The click has no contact, and the centre of
 //!   the item for a position.
@@ -147,13 +148,15 @@ mod tree;
 
 pub use focus::{FocusItem, NavFocus};
 pub use group::{NavEntry, NavGroup, NavItem};
-pub use intent::{BackUnhandled, NavAdjust, NavBack, NavDirection, NavIntent, NavMenu};
+pub use intent::{
+    BackUnhandled, MoveUnhandled, NavAdjust, NavBack, NavDirection, NavIntent, NavMenu,
+};
 pub use module::NavigationModule;
 pub use ring::FocusRing;
 
 pub mod prelude {
     pub use crate::{
-        BackUnhandled, FocusItem, FocusRing, NavAdjust, NavBack, NavDirection, NavEntry, NavFocus,
-        NavGroup, NavIntent, NavItem, NavMenu, NavigationModule,
+        BackUnhandled, FocusItem, FocusRing, MoveUnhandled, NavAdjust, NavBack, NavDirection,
+        NavEntry, NavFocus, NavGroup, NavIntent, NavItem, NavMenu, NavigationModule,
     };
 }

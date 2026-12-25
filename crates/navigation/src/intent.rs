@@ -78,6 +78,17 @@ impl Event for NavMenu {}
 pub struct BackUnhandled(pub NodeId);
 impl Signal for BackUnhandled {}
 
+/// A [`NavIntent::Move`] had nowhere to go: for a screen to turn its page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MoveUnhandled {
+    pub window: NodeId,
+    /// The focused item, which keeps the focus. `None` when the window has
+    /// no items.
+    pub from: Option<NodeId>,
+    pub direction: NavDirection,
+}
+impl Signal for MoveUnhandled {}
+
 pub(crate) fn on_intent(app: &mut App, intent: &NavIntent) {
     let Some(window) = app.resource::<KeyboardWindow>().0 else {
         return;
@@ -94,6 +105,12 @@ pub(crate) fn on_intent(app: &mut App, intent: &NavIntent) {
     let Some(item) = focused.filter(|_| shown) else {
         if let Some(item) = focused.or_else(|| tree::enter(app, scope, None)) {
             go(app, window, scope, item);
+        } else if let NavIntent::Move(direction) = *intent {
+            app.signal(MoveUnhandled {
+                window,
+                from: None,
+                direction,
+            });
         }
         return;
     };
@@ -103,7 +120,17 @@ pub(crate) fn on_intent(app: &mut App, intent: &NavIntent) {
                 app.emit(adjust, target);
                 None
             }
-            _ => neighbour(app, window, direction),
+            _ => {
+                let to = neighbour(app, window, direction);
+                if to.is_none() {
+                    app.signal(MoveUnhandled {
+                        window,
+                        from: Some(item),
+                        direction,
+                    });
+                }
+                to
+            }
         },
         NavIntent::NextGroup => cycle(app, scope, item, |i, len| (i + 1) % len),
         NavIntent::PreviousGroup => cycle(app, scope, item, |i, len| (i + len - 1) % len),

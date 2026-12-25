@@ -18,6 +18,7 @@ use window::prelude::*;
 struct Log {
     clicks: Vec<(NodeId, Point)>,
     unhandled: Vec<NodeId>,
+    stuck: Vec<(Option<NodeId>, NavDirection)>,
     backs: Vec<NodeId>,
     menus: Vec<NodeId>,
     adjusts: Vec<NavAdjust>,
@@ -81,6 +82,9 @@ fn fixture() -> Fixture {
         })
         .system(|app: &mut App, e: &BackUnhandled| {
             app.resource_mut::<Log>().unhandled.push(e.0);
+        })
+        .system(|app: &mut App, e: &MoveUnhandled| {
+            app.resource_mut::<Log>().stuck.push((e.from, e.direction));
         });
     let mut f = Fixture {
         win: app.root(),
@@ -507,6 +511,23 @@ fn back_and_menu_go_to_the_nearest_listener() {
     assert_eq!(f.log().backs, [screen]);
     assert_eq!(f.log().menus, [screen]);
     assert_eq!(f.log().unhandled, [f.win], "handled this time");
+}
+
+#[test]
+fn a_move_with_nowhere_to_go_is_signalled() {
+    let mut f = fixture();
+    let (row, items) = f.row(2);
+    f.app.tick();
+    f.go(Left);
+    assert_eq!(f.log().stuck, [], "it only showed the focus");
+    f.go(Right);
+    assert_eq!(f.log().stuck, [], "it moved");
+    assert_eq!(f.go(Right), Some(items[1]));
+    assert_eq!(f.log().stuck, [(Some(items[1]), Right)]);
+    f.app.remove(row);
+    f.app.tick();
+    f.go(Left);
+    assert_eq!(f.log().stuck[1..], [(None, Left)]);
 }
 
 #[test]

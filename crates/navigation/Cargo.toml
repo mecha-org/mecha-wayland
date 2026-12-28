@@ -1,0 +1,18 @@
+[package]
+name = "navigation"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+app.workspace = true
+geometry.workspace = true
+interactivity.workspace = true
+layout.workspace = true
+paint.workspace = true
+scroll.workspace = true
+widgets.workspace = true
+window.workspace = true
+
+[dev-dependencies]
+animation.workspace = true
+atlas.workspace = true

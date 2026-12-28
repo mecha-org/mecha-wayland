@@ -5,7 +5,7 @@
 use std::time::Instant;
 
 use app::prelude::*;
-use geometry::Point;
+use geometry::{Point, Rect};
 use interactivity::prelude::*;
 use layout::prelude::*;
 use window::{InWindow, RequestFrame, Window};
@@ -27,6 +27,14 @@ impl Axis {
         f64::from(match self {
             Axis::Vertical => p.y,
             Axis::Horizontal => p.x,
+        })
+    }
+
+    /// `r`'s far edge along this axis.
+    pub(crate) fn end_of(self, r: Rect) -> f64 {
+        f64::from(match self {
+            Axis::Vertical => r.bottom(),
+            Axis::Horizontal => r.right(),
         })
     }
 
@@ -112,7 +120,7 @@ impl Build for ScrollableBuilder {
 }
 
 /// A box that scrolls its children through its padding box. State is
-/// private; there is no API to read or set the offset.
+/// private; [`crate::ScrollIntoView`] moves the offset to show a node.
 pub struct Scrollable {
     pub(crate) axis: Axis,
     overscroll: Overscroll,

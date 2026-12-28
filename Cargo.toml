@@ -18,6 +18,7 @@ gles.workspace = true
 icons.workspace = true
 interactivity.workspace = true
 layout.workspace = true
+navigation.workspace = true
 paint.workspace = true
 presentation.workspace = true
 render.workspace = true
@@ -48,6 +49,7 @@ members = [
     "crates/icons",
     "crates/interactivity",
     "crates/layout",
+    "crates/navigation",
     "crates/paint",
     "crates/presentation",
     "crates/render",
@@ -78,6 +80,7 @@ etna2d = { path = "crates/etna2d" }
 icons = { path = "crates/icons" }
 interactivity = { path = "crates/interactivity" }
 layout = { path = "crates/layout" }
+navigation = { path = "crates/navigation" }
 paint = { path = "crates/paint" }
 presentation = { path = "crates/presentation" }
 render = { path = "crates/render" }

@@ -50,6 +50,12 @@
 //!   captured node that listens for it: a button inside a tappable card
 //!   handles its own click. There is no check that the contact is still
 //!   within the captured set's bounds at release time.
+//! - [`Clicked`] says a tap landed on a node, not that the node is a
+//!   control: a backdrop listens for it too. A control is a node with
+//!   [`NavItem`]`(true)`, which the `navigation` crate can focus and
+//!   activate. Themed buttons, sliders and text fields are controls by
+//!   themselves; [`clickable`](SpawnerClickableExt::clickable) makes any
+//!   other node one as it adds the listener.
 //! - Every [`ContactInput`] carries the Wayland event's millisecond
 //!   `time`; [`Press`], [`PressMoved`] and [`Release`] pass it on
 //!   unchanged. It wraps at
@@ -60,6 +66,8 @@
 //! - [`KeyboardFocus`] is the node keyboard events dispatch to. Whatever
 //!   owns that focus sets it with [`KeyboardFocus::focus`] and clears it
 //!   with [`KeyboardFocus::blur`]. A report with no focus is dropped.
+//! - [`KeyboardWindow`] is the window the compositor gives the keyboard
+//!   to, if it is one of ours.
 //! - A press focuses the first [`Focusable`] among the nodes its `Press`
 //!   goes to, deepest and frontmost first; with none, the focus stays.
 //! - [`KeyPress`], [`KeyRepeat`] and [`KeyRelease`] carry the key and the
@@ -119,6 +127,7 @@
 mod claim;
 mod contact;
 mod contacts;
+mod control;
 mod events;
 mod hit_test;
 mod keyboard;
@@ -127,19 +136,22 @@ mod module;
 pub use claim::{ContactClaimed, ContextClaim, GrabPresses};
 pub use contact::{ContactId, ContactInput, ContactPhase};
 pub use contacts::Contacts;
+pub use control::{NavItem, SpawnerClickableExt};
 pub use events::{
     Clicked, Enter, Exit, KeyPress, KeyRelease, KeyRepeat, Press, PressCancelled, PressMoved,
     Release,
 };
 pub use hit_test::PassInput;
-pub use keyboard::{Focusable, KeyMeaning, KeyState, KeyboardFocus, KeyboardInput, Modifiers};
+pub use keyboard::{
+    Focusable, KeyMeaning, KeyState, KeyboardFocus, KeyboardInput, KeyboardWindow, Modifiers,
+};
 pub use module::InteractivityModule;
 
 pub mod prelude {
     pub use crate::{
         Clicked, ContactClaimed, ContactId, ContactInput, ContactPhase, Contacts, ContextClaim,
         Enter, Exit, Focusable, GrabPresses, InteractivityModule, KeyMeaning, KeyPress, KeyRelease,
-        KeyRepeat, KeyState, KeyboardFocus, KeyboardInput, Modifiers, PassInput, Press,
-        PressCancelled, PressMoved, Release,
+        KeyRepeat, KeyState, KeyboardFocus, KeyboardInput, KeyboardWindow, Modifiers, NavItem,
+        PassInput, Press, PressCancelled, PressMoved, Release, SpawnerClickableExt,
     };
 }

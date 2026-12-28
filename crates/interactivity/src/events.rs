@@ -69,7 +69,9 @@ pub struct Exit {
 /// every one of these nodes before releasing.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Clicked {
-    pub contact: ContactId,
+    /// `None` for a click made without a pointer, such as by a key.
+    pub contact: Option<ContactId>,
+    /// Where the contact went up; without one, the middle of the node.
     pub position: Point,
 }
 

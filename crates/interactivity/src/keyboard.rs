@@ -51,10 +51,20 @@ pub enum KeyMeaning {
     Delete,
     Left,
     Right,
+    Up,
+    Down,
     Home,
     End,
+    PageUp,
+    PageDown,
     /// Return or keypad Enter: done with a line.
     Enter,
+    /// Tab, and Shift+Tab: `Modifiers::shift` tells them apart. Never
+    /// text, so no field takes it for a character.
+    Tab,
+    Escape,
+    /// The Menu key: what a long press or a right click opens.
+    Menu,
     /// No semantic meaning assigned (modifier keys, function keys,
     /// shortcuts, etc.). Consumers ignore it.
     #[default]
@@ -108,6 +118,14 @@ pub struct KeyboardInput {
     pub modifiers: Modifiers,
 }
 impl Signal for KeyboardInput {}
+
+/// The window the compositor gives the keyboard to, or `None` while
+/// another client's has it. Kept by the producer (`presentation`, from
+/// `wl_keyboard.enter` and `leave`); [`KeyboardFocus`] says which node keys
+/// go to, and says nothing about whether its window has the keyboard.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct KeyboardWindow(pub Option<NodeId>);
+impl Resource for KeyboardWindow {}
 
 /// Which node keyboard events dispatch to, if any. Set by whatever owns
 /// keyboard focus when a node gains or loses it; this crate's system

@@ -606,3 +606,77 @@ fn hiding_mid_drag_cancels_the_drag_and_releases_grab() {
     f.up(1, 100.0, 200.0, 40);
     assert_eq!(f.scroll().y, 0.0);
 }
+
+/// Show row `i`, by the signal an app sends.
+fn show_row(f: &mut Fixture, i: usize) -> f32 {
+    f.app.signal(ScrollIntoView(f.rows[i]));
+    f.app.flush();
+    f.scroll().y
+}
+
+#[test]
+fn scroll_into_view_moves_just_far_enough() {
+    let mut f = fixture(20, Axis::Vertical);
+    assert_eq!(show_row(&mut f, 7), 0.0, "in view already");
+    assert_eq!(show_row(&mut f, 8), 50.0);
+    assert_eq!(show_row(&mut f, 3), 50.0);
+    assert_eq!(show_row(&mut f, 0), 0.0);
+    assert_eq!(show_row(&mut f, 19), 600.0);
+}
+
+#[test]
+fn scroll_into_view_keeps_the_padding_in_view() {
+    let mut f = fixture(20, Axis::Vertical);
+    let padded = LayoutStyle::default().block().fill().padding_all(px(10.0));
+    *f.app.component_mut::<LayoutStyle>(f.list).unwrap() = padded;
+    f.app.tick();
+    assert_eq!(show_row(&mut f, 19), 620.0, "the very end");
+    assert_eq!(show_row(&mut f, 0), 0.0, "the very start");
+}
+
+#[test]
+fn scroll_into_view_shows_the_start_of_a_row_too_long_to_fit() {
+    let mut f = fixture(3, Axis::Vertical);
+    f.app
+        .component_mut::<LayoutStyle>(f.rows[1])
+        .unwrap()
+        .height = px(1000.0);
+    f.app.tick();
+    assert_eq!(show_row(&mut f, 1), 50.0);
+}
+
+#[test]
+fn scroll_into_view_stops_a_glide_but_not_a_finger() {
+    let mut f = fixture(40, Axis::Vertical);
+    f.fling();
+    f.frame();
+    f.frame();
+    assert_eq!(show_row(&mut f, 0), 0.0);
+    assert!(!f.app.component::<GrabPresses>(f.list).unwrap().0);
+    f.settle();
+    assert_eq!(f.scroll().y, 0.0, "the glide does not carry on");
+
+    f.down(1, 100.0, 300.0, 100);
+    f.to(1, 100.0, 250.0, 116);
+    f.to(1, 100.0, 230.0, 124);
+    let held = f.scroll().y;
+    assert_eq!(show_row(&mut f, 39), held);
+}
+
+#[test]
+fn scroll_into_view_reaches_through_nested_scrollables() {
+    let mut f = fixture(20, Axis::Vertical);
+    let style = LayoutStyle::default().row().height(px(50.0));
+    let inner = f
+        .app
+        .spawn(f.list, scrollable().axis(Axis::Horizontal).style(style));
+    let wide = LayoutStyle::default().size(px(150.0), px(50.0)).shrink(0.0);
+    f.app.spawn(inner, Row(wide.clone()));
+    let far = f.app.spawn(inner, Row(wide));
+    f.app.tick();
+    f.app.signal(ScrollIntoView(far.id()));
+    f.app.flush();
+    let inner = f.app.component::<Viewport>(inner).unwrap().scroll;
+    assert_eq!(inner, Point::new(100.0, 0.0));
+    assert_eq!(f.scroll(), Point::new(0.0, 650.0));
+}

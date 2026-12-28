@@ -904,6 +904,7 @@ impl Module for PresentationModule {
             dmabuf,
             formats: Formats::default(),
         });
+        app.init_resource::<interactivity::KeyboardWindow>();
         app.insert_resource(Seat::new(seat));
         lock::install(app);
         app.system(on_spawned)

@@ -5,6 +5,7 @@ use std::time::Instant;
 
 use animation::Time;
 use app::prelude::*;
+use geometry::Rect;
 use interactivity::prelude::*;
 use layout::prelude::*;
 use render::Scenes;
@@ -22,6 +23,15 @@ pub struct ScrollClock {
 }
 
 impl Resource for ScrollClock {}
+
+/// Move every `Scrollable` around this node just far enough to show it
+/// inside the padding, innermost first, and stop their glides. A node too
+/// long to fit shows its start. A `Scrollable` under a finger stays put:
+/// the finger has it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScrollIntoView(pub NodeId);
+
+impl Signal for ScrollIntoView {}
 
 /// Inserts [`Tuning`] unless one is present, and [`ScrollClock`], and
 /// attaches the systems. Installs after `InteractivityModule` and
@@ -46,7 +56,8 @@ impl Module for ScrollModule {
         app.init_resource::<Tuning>()
             .init_resource::<ScrollClock>()
             .system(on_frame)
-            .system(on_layout_done);
+            .system(on_layout_done)
+            .system(on_scroll_into_view);
     }
 }
 
@@ -169,6 +180,48 @@ fn reaim(app: &mut App, id: NodeId, window: Option<NodeId>) {
             release_grab(app, id);
         }
     }
+}
+
+fn on_scroll_into_view(app: &mut App, e: &ScrollIntoView) {
+    let Some(mut rect) = app.component::<ComputedLayout>(e.0).map(|l| l.rect) else {
+        return;
+    };
+    let ancestors: Vec<NodeId> = app.ancestors(e.0).collect();
+    for id in ancestors {
+        if app.widget::<Scrollable>(id).is_some() {
+            reveal(app, id, rect);
+        }
+        // Outside `id`, the node is where `id`'s offset now puts it.
+        if let Some(viewport) = app.component::<Viewport>(id) {
+            rect.origin = rect.origin - viewport.scroll;
+        }
+    }
+}
+
+/// Bring `rect`, in the coordinates of `id`'s content, into `id`'s content
+/// box.
+fn reveal(app: &mut App, id: NodeId, rect: Rect) {
+    let Some(content) = app.component::<ComputedLayout>(id).map(|l| l.content()) else {
+        return;
+    };
+    let s = app.widget_mut::<Scrollable>(id).unwrap();
+    if s.fits() || matches!(s.state, State::Tracking { .. } | State::Dragging { .. }) {
+        return;
+    }
+    let gliding = !matches!(s.state, State::Idle);
+    s.state = State::Idle;
+    let (axis, range) = (s.axis, s.range);
+    let (start, end) = (axis.of(rect.origin), axis.end_of(rect));
+    // The offsets that show all of `rect` run from its end just in to its
+    // start just in.
+    let first = end - axis.end_of(content);
+    let last = start - axis.of(content.origin);
+    if gliding {
+        release_grab(app, id);
+    }
+    let viewport = app.component_mut::<Viewport>(id).unwrap();
+    let to = offset(&viewport, axis).max(first).min(last);
+    set_offset(viewport, axis, to.clamp(range.min, range.max));
 }
 
 /// The range and the viewport length from `id`'s layout. The extent runs

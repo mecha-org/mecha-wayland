@@ -69,6 +69,7 @@ pub mod fake;
 
 pub mod display;
 pub mod generated;
+pub mod last_input;
 pub mod output_power;
 pub mod outputs;
 pub mod wire;
@@ -120,6 +121,7 @@ pub trait Interface: Copy + 'static {
 struct Object {
     info: &'static Info,
     version: u32,
+    destroyed: bool,
 }
 
 /// The connection: the socket, the request buffer, the object table.
@@ -149,6 +151,7 @@ impl Wayland {
         let display = Object {
             info: display::WlDisplay::INFO,
             version: 1,
+            destroyed: false,
         };
         Wayland {
             fd: OwnedFd::from(stream),
@@ -209,6 +212,7 @@ impl Wayland {
         self.objects[id as usize] = Some(Object {
             info: I::INFO,
             version,
+            destroyed: false,
         });
         I::from_id(ObjectId(id))
     }
@@ -221,7 +225,11 @@ impl Wayland {
         if id == DISPLAY {
             return;
         }
-        let object = Object { info, version };
+        let object = Object {
+            info,
+            version,
+            destroyed: false,
+        };
         if id.0 >= SERVER_ID_BASE {
             self.server.insert(id.0, object);
         } else {
@@ -234,12 +242,38 @@ impl Wayland {
     }
 
     pub fn info(&self, id: ObjectId) -> Option<(&'static Info, u32)> {
+        self.object(id).map(|o| (o.info, o.version))
+    }
+
+    /// Whether `object` is known and has not had a destructor request queued.
+    pub fn is_live(&self, object: impl Interface) -> bool {
+        self.object(object.id()).is_some_and(|o| !o.destroyed)
+    }
+
+    /// Mark an object destroyed once its destructor request has been
+    /// queued. Its entry stays in the table so in-flight server events
+    /// still decode (and pop their fds) until `wl_display.delete_id` frees
+    /// the id for reuse.
+    pub fn mark_destroyed(&mut self, id: ObjectId) {
+        if id == DISPLAY {
+            return;
+        }
         let object = if id.0 >= SERVER_ID_BASE {
+            self.server.get_mut(&id.0)
+        } else {
+            self.objects.get_mut(id.0 as usize).and_then(Option::as_mut)
+        };
+        if let Some(o) = object {
+            o.destroyed = true;
+        }
+    }
+
+    fn object(&self, id: ObjectId) -> Option<&Object> {
+        if id.0 >= SERVER_ID_BASE {
             self.server.get(&id.0)
         } else {
             self.objects.get(id.0 as usize)?.as_ref()
-        };
-        object.map(|o| (o.info, o.version))
+        }
     }
 
     /// The version an object was created with.
@@ -615,6 +649,7 @@ impl Module for WaylandModule {
             registry,
             list: Vec::new(),
         });
+        last_input::install(app);
         while !app.resource::<Wayland>().synced {
             Ring::turn(app);
         }
@@ -629,6 +664,7 @@ pub mod prelude {
         WlCallback, WlCallbackEvent, WlDisplay, WlDisplayEvent, WlRegistry, WlRegistryEvent,
     };
     pub use crate::generated::*;
+    pub use crate::last_input::LastInput;
     pub use crate::output_power::{
         OutputPower, OutputPowerChanged, OutputPowerModule, set_output_power,
     };

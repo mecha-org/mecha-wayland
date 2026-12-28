@@ -93,4 +93,20 @@ mod tests {
         assert_eq!(WlCompositor::INFO.name, "wl_compositor");
         assert_eq!(XdgWmBase::VERSION, 7);
     }
+
+    #[test]
+    fn a_destructor_marks_the_object_not_live_until_deleted() {
+        let mut wl = wl();
+        let surface: WlSurface = wl.alloc(6);
+        assert!(wl.is_live(surface));
+        surface.destroy(&mut wl);
+        assert!(!wl.is_live(surface));
+        assert!(
+            wl.info(surface.id()).is_some(),
+            "entry stays until delete_id so in-flight server events still decode"
+        );
+        wl.free(surface.id());
+        assert!(!wl.is_live(surface));
+        assert!(wl.info(surface.id()).is_none());
+    }
 }

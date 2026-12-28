@@ -141,6 +141,11 @@ impl Bitmap {
     /// where it grows, in premultiplied space (so transparent pixels do not darken edges);
     /// straight alpha out. Both sides clamp to at least 1. Allocates `f32`s for the whole
     /// source: halve big sources with `fit` first.
+    // FIXME: slow on in-order cores. On an i.MX 8M Plus (Cortex-A53), 48 px to 110 px RGBA
+    // takes about 2.7 ms and 1024 px to 600 px about 190 ms. Flat taps, slice loops and no
+    // float copy of the whole source measured 2.2-2.8x faster with byte-identical output;
+    // converting back to bytes is then about three quarters of what is left. Everything
+    // that calls `insert_image` pays it, rebuilds included.
     pub fn resize(&self, width: u32, height: u32) -> Bitmap {
         let (w, h) = (width.max(1), height.max(1));
         let ch = self.format.bytes();

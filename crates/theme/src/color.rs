@@ -26,6 +26,12 @@ pub struct ColorScheme {
     pub success_container: Color,
     pub on_success_container: Color,
 
+    // Warning
+    pub warning: Color,
+    pub on_warning: Color,
+    pub warning_container: Color,
+    pub on_warning_container: Color,
+
     // Fixed
     pub primary_fixed: Color,
     pub primary_fixed_dim: Color,
@@ -99,6 +105,12 @@ impl ColorScheme {
             success_container: Color::from_hex("#8cf075"),
             on_success_container: Color::from_hex("#f0fded"),
 
+            // Warning
+            warning: Color::from_hex("#f5b400"),
+            on_warning: Color::from_hex("#050505"),
+            warning_container: Color::from_hex("#ffe28a"),
+            on_warning_container: Color::from_hex("#3d2c00"),
+
             // Fixed
             primary_fixed: Color::from_hex("#e15b0e"),
             primary_fixed_dim: Color::from_hex("#aa470e"),
@@ -171,6 +183,12 @@ impl ColorScheme {
             on_success: Color::from_hex("#f5f5f5"),
             success_container: Color::from_hex("#15730d"),
             on_success_container: Color::from_hex("#fbfffc"),
+
+            // Warning
+            warning: Color::from_hex("#ffc21a"),
+            on_warning: Color::from_hex("#141415"),
+            warning_container: Color::from_hex("#7a5800"),
+            on_warning_container: Color::from_hex("#fff8e5"),
 
             // Fixed
             primary_fixed: Color::from_hex("#fc8845"),
@@ -254,6 +272,12 @@ pub enum ColorRole {
     SuccessContainer,
     OnSuccessContainer,
 
+    // Warning
+    Warning,
+    OnWarning,
+    WarningContainer,
+    OnWarningContainer,
+
     // Fixed
     PrimaryFixed,
     PrimaryFixedDim,
@@ -327,6 +351,12 @@ impl ColorRole {
             Self::OnSuccess => scheme.on_success,
             Self::SuccessContainer => scheme.success_container,
             Self::OnSuccessContainer => scheme.on_success_container,
+
+            // Warning
+            Self::Warning => scheme.warning,
+            Self::OnWarning => scheme.on_warning,
+            Self::WarningContainer => scheme.warning_container,
+            Self::OnWarningContainer => scheme.on_warning_container,
 
             // Fixed
             Self::PrimaryFixed => scheme.primary_fixed,

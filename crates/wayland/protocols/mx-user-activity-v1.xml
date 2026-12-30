@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="mx_user_activity_v1">
+  <copyright>
+    Copyright © 2026 Mecha Systems
+
+    Permission is hereby granted, free of charge, to any person obtaining a
+    copy of this software and associated documentation files (the "Software"),
+    to deal in the Software without restriction, including without limitation
+    the rights to use, copy, modify, merge, publish, distribute, sublicense,
+    and/or sell copies of the Software, and to permit persons to whom the
+    Software is furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice (including the next
+    paragraph) shall be included in all copies or substantial portions of the
+    Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL
+    THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+    FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+    DEALINGS IN THE SOFTWARE.
+  </copyright>
+
+  <interface name="mx_user_activity_v1" version="1">
+    <description summary="report user input the compositor doesn't receive">
+      This interface lets a client tell the compositor that the user is
+      active, by input the compositor doesn't receive itself: a gamepad's,
+      say, which clients read from the device.
+
+      It is for input only. A client that wants the screen to stay on without
+      any, such as a video player, uses idle-inhibit instead.
+
+      The compositor may offer this interface to privileged clients only.
+    </description>
+
+    <request name="destroy" type="destructor">
+      <description summary="destroy the object">
+        Destroy the object. Activity already reported is not taken back.
+      </description>
+    </request>
+
+    <request name="report">
+      <description summary="the user is active">
+        The user has just used the seat. The compositor treats this as it does
+        input from the seat's own devices: it restarts the seat's idle
+        timeouts, and ends its idleness if it is idle. That includes the
+        notifications of ext_idle_notifier_v1.get_input_idle_notification,
+        which ignore idle inhibitors.
+
+        Where input from the seat's devices would not count as activity, a
+        report doesn't either: while every output is off, it does nothing.
+
+        A report has no lasting effect, so a client sends one whenever there
+        is input. Idle timeouts are long beside the time between two inputs:
+        a client should send no more than about one a second.
+
+        A report for a seat that is gone is ignored.
+      </description>
+      <arg name="seat" type="object" interface="wl_seat"
+           summary="the seat the user is active on"/>
+    </request>
+  </interface>
+</protocol>
